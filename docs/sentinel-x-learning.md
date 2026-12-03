@@ -950,3 +950,67 @@ and saving it is future work.
 3. Which of these should the tamper rule report: `bash -c 'echo "ufw disable" >> notes.txt'`,
    `bash -c 'cd /tmp && sudo systemctl stop auditd'`? Why? (Lesson 35.)
 4. State is saved before the bookmark moves. What goes wrong in the other order? (Lesson 38.)
+
+---
+
+## Chapter 9 — Learning what is normal
+
+Every rule so far encodes what attackers do on any machine. This chapter adds the other kind of knowledge:
+what *this* machine does. It is the first step toward anomaly detection, and it is mostly a lesson in how
+little to claim.
+
+### Lesson 39: Use statistics that outliers cannot bend
+
+To ask "is this value unusual?" the obvious tool is the mean and the standard deviation. They fail in exactly
+the situation you care about: the unusual values you have already seen stretch the standard deviation, so the
+next one looks normal. `robust_score` uses the **median** and the **median absolute deviation** instead. Up to
+half the history can be wild without moving either.
+
+For things that change for good (a new workload, a new habit), `Ewma` keeps an average that leans toward
+recent values. Its one rule: score first, update second, or a spike is compared with itself.
+
+### Lesson 40: A baseline starts knowing nothing
+
+`PairBaseline` counts how often each (parent program, child program) pair occurs on a device. On day one it
+has seen nothing, so *everything* is new. Reporting all of it would be worthless, so the baseline is not
+`ready` until it has seen enough program starts over enough days. That waiting period is called **cold
+start**, and every anomaly system has one whether or not it admits it.
+
+Two more pieces of housekeeping keep it honest over time. Counts are halved periodically, so a habit you
+dropped a year ago fades (this is **concept drift**), and the table cannot grow without bound. And it can be
+reset, with a generation number, for the day you realise it was learning during an incident.
+
+> **Q:** What does a baseline learn if the machine was already compromised when it started?
+>
+> **A:** That the intruder is normal. A baseline has no idea what is good, only what is frequent. This is the
+> deepest limit of anomaly detection and the reason it supplements rules and never replaces them.
+
+### Lesson 41: Measure with data the model did not see
+
+It would be easy to train the baseline on the corpus and then score the corpus: every benign scenario would
+pass, because the baseline had memorised it. That is **leakage**, and it is how impressive, meaningless
+numbers get made. `evaluate_pair_baseline` holds each benign scenario out in turn: learn from the others,
+then test on the one it has never seen.
+
+```
+process baseline alone: flags 11 of 26 malicious and 5 of 18 benign scenarios
+```
+
+Read that plainly. It catches under half the attacks and raises a false alarm on more than a quarter of
+ordinary scenarios. It is a weak signal. So it ships switched off, at low severity, with an explanation that
+says "a statistical observation, not a known attack pattern". And the number describes a small hand-written
+corpus; it says nothing yet about a real machine. Recording a real one is the next step, and until then no
+"detection rate" appears anywhere in this project.
+
+> **Q:** Why not use a more powerful model (an isolation forest, a neural network) to get better numbers?
+>
+> **A:** Better numbers on what? With no independent data there is nothing to show an improvement on. A
+> complex model would fit the corpus better and tell you less. Complexity has to be earned by beating the
+> simple method on data neither has seen.
+
+### Check your understanding
+
+1. Three spikes are already in the history. Why does the mean-based score miss the fourth and the median-based
+   one catch it? (Lesson 39.)
+2. What is cold start, and what would happen without the `ready` check? (Lesson 40.)
+3. Why is "train on the corpus, test on the corpus" worthless, and what does leave-one-out change? (Lesson 41.)

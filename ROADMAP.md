@@ -106,10 +106,15 @@ The assistant will not get a tool that runs or changes anything.
 
 ## Phase 5 — machine learning
 
-Not started, deliberately. The directive forbids presenting a model's output without measured quality. The
-first step is a labelled data set from the corpus and recorded benign activity, a baseline from simple
-statistics (rarity of parent and child pairs per device), and a published precision and recall. Nothing ships
-as "AI detection" before that exists.
+| Item | State |
+| --- | --- |
+| Interpretable statistics: median and MAD scoring, exponentially weighted baseline with drift | Done (`sentinel_detect.baseline`) |
+| Per-device process baseline (which program starts which) with cold start, decay, reset, versioned state saved across restarts | Done, **off by default** (`sentinel-agent config --baseline on`) |
+| Held-out evaluation with no leakage (leave-one-out over benign scenarios) | Done, printed by the lab |
+| Result on the synthetic corpus: the baseline alone flags 11 of 26 malicious scenarios and 5 of 18 held-out benign ones | Measured. This is a weak signal alone, which is why it is optional and low severity. It is not a real-world accuracy figure |
+| Evaluation on recorded real telemetry (a week of an ordinary machine, plus a public attack data set) | Open: needs the recordings. Nothing will be called a detection rate before this exists |
+| Baselines for resource use, network destinations, logon times (server side, from data already stored) | Open |
+| Isolation Forest, gradient-boosted trees or any learned model | Not started, on purpose: the directive allows them only where they beat the simple method on independent data, and there is no independent data yet |
 
 ## Phase 6 — vulnerability and developer security
 

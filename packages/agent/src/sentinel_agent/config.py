@@ -50,6 +50,9 @@ class AgentConfig:
     # Sentinel X: detections you have decided not to be told about. Each entry names a program (full path)
     # or a folder, optionally one rule, and must give a reason. See sentinel_detect.suppression.Suppression.
     suppressions: list[dict[str, Any]] = field(default_factory=list)
+    # Sentinel X: also learn which programs start which on this device and report a code runner started by
+    # something that has never started it here. Off by default: it is noisy until it has learned the device.
+    baseline_enabled: bool = False
 
     @classmethod
     def load(cls) -> AgentConfig:

@@ -30,6 +30,7 @@ from datetime import timedelta
 from sentinel_core.telemetry import EventKind, TelemetryEvent
 
 from .engine import Engine
+from .suppression import SuppressionList
 
 MALICIOUS = "malicious"
 BENIGN = "benign"
@@ -141,6 +142,51 @@ def score(scenarios: list[Scenario], engine_factory: EngineFactory = Engine) -> 
 
     card.technique_coverage = dict(sorted(technique_hits.items()))
     return card
+
+
+# --------------------------------------------------------------------------- baseline evaluation
+
+
+def evaluate_pair_baseline(scenarios: list[Scenario]) -> dict[str, object]:
+    """Measure the process-pair baseline by itself, with held-out data.
+
+    For every benign scenario in turn: learn from all the *other* benign scenarios, then replay the held-out
+    one and count it as a false alarm if the baseline rule fires. Malicious scenarios are replayed against a
+    baseline learned from all benign scenarios. No scenario is ever scored by a baseline that learned from
+    it, which is the leakage the directive warns about.
+
+    What the numbers mean: how this one signal behaves on the hand-written corpus. The corpus is small and
+    synthetic, written by the same hands as the rules, so this is a consistency measure. It is not an
+    estimate of accuracy on a real machine and must not be quoted as one.
+    """
+    from .baseline import PairBaseline, RareProcessPair
+
+    benign = [s for s in scenarios if s.label == BENIGN]
+    malicious = [s for s in scenarios if s.label == MALICIOUS]
+
+    def learned(training: list[Scenario]) -> PairBaseline:
+        baseline = PairBaseline(min_events=0, min_span=timedelta(0))
+        rule = RareProcessPair(baseline)
+        engine = Engine(rules=[rule], suppressions=SuppressionList([]))
+        for sc in training:
+            engine.feed_stream(sc.events)
+        return baseline
+
+    def fires(baseline: PairBaseline, sc: Scenario) -> bool:
+        copy = PairBaseline(min_events=0, min_span=timedelta(0))
+        copy.load_state(baseline.to_state())
+        engine = Engine(rules=[RareProcessPair(copy)], suppressions=SuppressionList([]))
+        return bool(engine.feed_stream(sc.events))
+
+    false_alarms = [sc.name for i, sc in enumerate(benign) if fires(learned(benign[:i] + benign[i + 1:]), sc)]
+    everything = learned(benign)
+    caught = [sc.name for sc in malicious if fires(everything, sc)]
+    return {
+        "benign_held_out": len(benign), "benign_flagged": len(false_alarms), "benign_flagged_names": false_alarms,
+        "malicious": len(malicious), "malicious_flagged": len(caught),
+        "malicious_missed_names": [sc.name for sc in malicious if sc.name not in caught],
+        "caveat": "Leave-one-out on the synthetic corpus. A consistency measure, not real-world accuracy.",
+    }
 
 
 # --------------------------------------------------------------------------- overhead

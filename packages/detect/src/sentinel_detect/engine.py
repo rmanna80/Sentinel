@@ -100,13 +100,16 @@ class Engine:
         """What the engine must remember across a restart, as plain data.
 
         Two things: the process tree (so a process that started before the restart still has its ancestry)
-        and the record of what was already reported (so the same behaviour is not reported twice). Chains a
+        and the record of what was already reported (so the same behaviour is not reported twice), plus
+        whatever a rule has learned (a baseline). Chains a
         multi-event rule was half way through are *not* included: a restart still forgets those.
         """
         return {
             "version": self.STATE_VERSION,
             "tree": self.tree.to_state(max_processes),
             "reported": {key: ts.isoformat() for key, ts in self._last_emit.items()},
+            # Rules that keep something worth saving (a learned baseline) say so by having to_state/load_state.
+            "rules": {rule.id: rule.to_state() for rule in self.rules if hasattr(rule, "to_state")},
         }
 
     def restore(self, state: Any) -> tuple[int, int]:
@@ -124,6 +127,10 @@ class Engine:
             if isinstance(key, str) and len(key) <= 1024 and when.tzinfo is not None:
                 self._last_emit[key] = when
                 reported += 1
+        saved = state.get("rules")
+        for rule in self.rules:
+            if isinstance(saved, dict) and rule.id in saved and hasattr(rule, "load_state"):
+                rule.load_state(saved[rule.id])
         return processes, reported
 
     def feed_stream(self, events: Iterable[TelemetryEvent]) -> list[Detection]:

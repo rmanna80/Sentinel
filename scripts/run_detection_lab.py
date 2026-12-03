@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 
 from sentinel_detect import default_corpus, measure_throughput, score
-from sentinel_detect.lab import measure_mixed_throughput
+from sentinel_detect.lab import evaluate_pair_baseline, measure_mixed_throughput
 
 
 def main() -> int:
@@ -24,7 +24,8 @@ def main() -> int:
     card = score(default_corpus())
     perf = measure_throughput(args.throughput)
     mixed = measure_mixed_throughput(default_corpus())
-    report = card.as_dict() | {"throughput": perf, "throughput_mixed": mixed}
+    baseline = evaluate_pair_baseline(default_corpus())
+    report = card.as_dict() | {"throughput": perf, "throughput_mixed": mixed, "pair_baseline": baseline}
 
     print("Sentinel X — detection lab\n")
     c = report["counts"]
@@ -38,6 +39,9 @@ def main() -> int:
               f"max {lat['max']:.0f}   (scenario length, not software delay; add the collector's polling interval)")
     print(f"  alerts on benign scenarios: {report['false_alerts']}   "
           f"rules fired beyond those expected on malicious scenarios: {report['unscored_rules']}")
+    print(f"  process baseline alone (optional rule, held-out): flags {baseline['malicious_flagged']} of "
+          f"{baseline['malicious']} malicious and {baseline['benign_flagged']} of {baseline['benign_held_out']} "
+          "benign scenarios; synthetic corpus, not real-world accuracy")
     print(f"  throughput, benign stream (best case): {perf['events_per_second']:,.0f} events/s")
     print(f"  throughput, corpus replay with a full process tree: {mixed['events_per_second']:,.0f} events/s\n")
 

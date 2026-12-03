@@ -258,9 +258,17 @@ def _detection_engine(config: AgentConfig, extra_sigma: list[str] | None = None,
         log.info("Sentinel X: %d suppression(s) from the agent configuration are active", len(own))
     suppressions = SuppressionList([*default_suppression_items(), *own])
 
+    def with_baseline(engine: Any) -> Any:
+        if config.baseline_enabled:
+            from sentinel_detect.baseline import RareProcessPair
+
+            engine.rules.append(RareProcessPair())
+            log.info("Sentinel X: the process baseline is on; it reports nothing until it has learned this device")
+        return engine
+
     paths = [*config.sigma_rule_paths, *(extra_sigma or [])]
     if not paths:
-        return Engine(suppressions=suppressions)
+        return with_baseline(Engine(suppressions=suppressions))
     from sentinel_detect.sigma import engine_with_sigma, level_from_name
 
     product = product or ("windows" if sys.platform == "win32" else "linux")
@@ -268,7 +276,7 @@ def _detection_engine(config: AgentConfig, extra_sigma: list[str] | None = None,
     engine.suppressions = suppressions
     log.info("Sigma: %d rules imported from %d folder(s), %d skipped (run `sentinel-sigma` for the reasons)",
              len(imported.rules), len(paths), len(imported.skipped))
-    return engine
+    return with_baseline(engine)
 
 
 def _live_collector(host: HostInfo, config: AgentConfig, audit_state: Any = None) -> tuple[Any, StagedState]:
@@ -582,6 +590,9 @@ def cmd_config(args: argparse.Namespace, registry: CheckRegistry) -> int:
         if entry not in config.suppressions:
             config.suppressions.append(entry)
             changed = True
+    if args.baseline:
+        config.baseline_enabled = args.baseline == "on"
+        changed = True
     if args.unsuppress:
         kept = [e for e in config.suppressions if e.get("image") != args.unsuppress]
         changed = changed or len(kept) != len(config.suppressions)
@@ -631,6 +642,9 @@ def build_parser() -> argparse.ArgumentParser:
                         r"folder name, ** across folders), e.g. C:\Tools\backup\*.exe")
     c.add_argument("--rule", metavar="RULE_ID", help="with --suppress: only for this rule")
     c.add_argument("--reason", help="with --suppress: why this is expected (required)")
+    c.add_argument("--baseline", choices=["on", "off"],
+                   help="Sentinel X: learn which programs start which on this device and report new pairings "
+                        "of code-running programs (off by default; quiet until it has learned)")
     c.add_argument("--unsuppress", metavar="PROGRAM", help="remove the suppressions for this program pattern")
     c.add_argument("--sigma-level", choices=["low", "medium", "high", "critical"],
                    help="lowest Sigma rule level to import (default: high)")
