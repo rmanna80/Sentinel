@@ -700,3 +700,32 @@ class BehaviorDetection(Base):
     status: Mapped[str] = mapped_column(String(16), default="new", index=True)  # new | acknowledged | dismissed
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=now, index=True)
     notified: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+# =========================================================================== Sentinel Net: local devices
+
+
+class NetworkDevice(Base):
+    """A device an enrolled computer has seen on its own network (from its OS neighbour table).
+
+    Keyed by observer and MAC address. A MAC identifies a network interface, not a person or a product: it
+    can be changed, and phones and laptops often use a different random one per network (``randomized``).
+    ``label`` and ``trusted`` are the owner's own words about the device and are never inferred.
+    """
+
+    __tablename__ = "network_devices"
+    __table_args__ = (UniqueConstraint("device_id", "mac"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    device_id: Mapped[int] = mapped_column(ForeignKey("devices.id", ondelete="CASCADE"), index=True)  # the observer
+    mac: Mapped[str] = mapped_column(String(17))
+    ips: Mapped[list[str]] = mapped_column(JSON, default=list)  # most recently seen first, at most 8
+    interface: Mapped[str | None] = mapped_column(String(64))
+    state: Mapped[str | None] = mapped_column(String(32))
+    is_gateway: Mapped[bool] = mapped_column(Boolean, default=False)
+    randomized: Mapped[bool] = mapped_column(Boolean, default=False)  # locally administered address bit is set
+    in_baseline: Mapped[bool] = mapped_column(Boolean, default=False)  # present the first time this network was read
+    label: Mapped[str | None] = mapped_column(String(120))
+    trusted: Mapped[bool] = mapped_column(Boolean, default=False)
+    first_seen: Mapped[datetime] = mapped_column(UTCDateTime, default=now)
+    last_seen: Mapped[datetime] = mapped_column(UTCDateTime, default=now, index=True)
+    times_seen: Mapped[int] = mapped_column(Integer, default=1)

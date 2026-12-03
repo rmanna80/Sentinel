@@ -8,6 +8,7 @@ import type { AuditPage, AuditQuery, AuditVerify, ChangePasswordRequest } from "
  */
 export interface NotificationSettings {
   min_severity: string;
+  new_network_devices: boolean;
   quiet_hours_enabled: boolean;
   quiet_start: string;
   quiet_end: string;

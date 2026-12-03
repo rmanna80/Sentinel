@@ -196,6 +196,7 @@ function AuditRow({ a, open, onToggle }: { a: AuditEntry; open: boolean; onToggl
 
 const DEFAULT_NOTIFY: NotificationSettings = {
   min_severity: "high",
+  new_network_devices: true,
   quiet_hours_enabled: false,
   quiet_start: "22:00",
   quiet_end: "07:00",
@@ -243,6 +244,12 @@ function NotificationsTab() {
               value={form.min_severity}
               onChange={(v) => v && set("min_severity", v)}
               w={260}
+            />
+            <Switch
+              label="Tell me when a new device appears on the network"
+              description="One notice the first time a computer sees a hardware address it has not seen before. The first reading of a network is recorded quietly."
+              checked={form.new_network_devices}
+              onChange={(e) => set("new_network_devices", e.currentTarget.checked)}
             />
             <Switch
               label="Quiet hours"

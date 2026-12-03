@@ -24,7 +24,7 @@ from .. import audit
 from ..api.scans import queue_scan
 from ..db import get_db
 from ..deps import AuthContext, current_auth
-from ..models import CheckRun, Device, EvidenceRecord, FindingRecord, Scan, ScopeEntry
+from ..models import CheckRun, Device, EvidenceRecord, FindingRecord, NetworkDevice, Scan, ScopeEntry
 from ..schemas import FindingOut, ScanOut
 from ..services.findings import OPEN
 
@@ -521,3 +521,83 @@ def network_summary(device_id: int = Query(...), auth: AuthContext = Depends(cur
     return NetworkSummary(device_id=device.id, facts={c: _latest_fact(db, device.id, c) for c in SUMMARY_CHECKS},
                           findings=[FindingOut.model_validate(f) for f in findings],
                           scans=[ScanOut.model_validate(s) for s in scans])
+
+
+# --------------------------------------------------------------------------- devices seen on the network
+
+
+class NetworkDeviceOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    device_id: int
+    mac: str
+    ips: list[str]
+    interface: str | None
+    state: str | None
+    is_gateway: bool
+    randomized: bool
+    in_baseline: bool
+    label: str | None
+    trusted: bool
+    first_seen: datetime
+    last_seen: datetime
+    times_seen: int
+
+
+class NetworkDeviceList(BaseModel):
+    device_id: int
+    items: list[NetworkDeviceOut]
+    total: int
+    new_unreviewed: int
+    last_read_at: datetime | None  # when the observer's neighbour table was last read
+    limits: str
+
+
+class NetworkDeviceUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    label: Annotated[str, Field(max_length=120)] | None = None
+    trusted: StrictBool | None = None
+
+
+INVENTORY_LIMITS = (
+    "This list is what the computer already knew: devices it has recently exchanged traffic with. A device that "
+    "has not talked to this computer will not appear, so an absent device is not proof it is gone. A hardware "
+    "address identifies a network interface, not who owns it; it can be changed, and phones and laptops often use "
+    "a random one. Names and the trusted mark are yours and are never guessed."
+)
+
+
+@router.get("/devices", response_model=NetworkDeviceList)
+def list_network_devices(device_id: int = Query(...), auth: AuthContext = Depends(current_auth),
+                         db: Session = Depends(get_db)) -> NetworkDeviceList:
+    from ..services.network_devices import counts
+
+    if db.get(Device, device_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such device")
+    rows = list(db.execute(select(NetworkDevice).where(NetworkDevice.device_id == device_id)
+                           .order_by(NetworkDevice.last_seen.desc(), NetworkDevice.id).limit(1000)).scalars())
+    tally = counts(db, device_id)
+    return NetworkDeviceList(device_id=device_id, items=[NetworkDeviceOut.model_validate(r) for r in rows],
+                             total=tally["total"], new_unreviewed=tally["new_unreviewed"],
+                             last_read_at=max((r.last_seen for r in rows), default=None), limits=INVENTORY_LIMITS)
+
+
+@router.patch("/devices/{entry_id}", response_model=NetworkDeviceOut)
+def update_network_device(entry_id: int, body: NetworkDeviceUpdate, auth: AuthContext = Depends(current_auth),
+                          db: Session = Depends(get_db)) -> NetworkDevice:
+    row = db.get(NetworkDevice, entry_id)
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such network device")
+    changes: dict[str, Any] = {}
+    if "label" in body.model_fields_set:
+        label = " ".join((body.label or "").split()) or None  # one line; empty clears the name
+        if label != row.label:
+            row.label = label
+            changes["label"] = label
+    if body.trusted is not None and body.trusted != row.trusted:
+        row.trusted = body.trusted
+        changes["trusted"] = body.trusted
+    if changes:
+        audit.record(db, auth.actor, "network.device_updated", "network_device", row.id, {"mac": row.mac, **changes})
+    db.commit()
+    return row

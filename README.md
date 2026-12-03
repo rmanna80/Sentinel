@@ -14,7 +14,7 @@ A local-first security assistant for your own machines. Sentinel runs read-only 
 | Logs and detection | Windows Security, System and Defender logs; Linux SSH and sudo. Rules for brute force, brute force followed by success, log clearing, admin-group changes, new accounts, suspicious services, Defender detections, protection turned off, lockouts. Related alerts grouped into incidents |
 | Vulnerabilities | Software inventory; version-aware matching through OSV (Linux packages, Python and npm projects), Microsoft's update guide (Windows itself), NVD for a curated set of common Windows apps; CISA KEV and EPSS for prioritisation |
 | Email exposure | Have I Been Pwned breach checks for addresses you own; Pwned Passwords checks hashed in your browser |
-| Network | Scope list you control, previewed TCP-connect scans with Nmap, TLS certificate and HTTP security-header checks |
+| Network | Scope list you control, previewed TCP-connect scans with Nmap, TLS certificate and HTTP security-header checks. A list of devices each computer has seen on its own network, read passively from the operating system, with a notice when a new one appears |
 | Malware | ClamAV signature scans of folders you choose. Sentinel never deletes or quarantines anything |
 | Assistant | Local AI (Ollama) that answers from Sentinel's stored data with citations, through read-only tools; deterministic scan summaries and explanations that work without any AI |
 | Secret scanning | Finds committed secrets and risky config (API keys, private keys, `.env` files, debug mode on) in your own project folders |

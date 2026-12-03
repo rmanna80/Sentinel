@@ -187,6 +187,17 @@ class SoftwareItem(BaseModel):
     install_date: str | None = Field(default=None, max_length=32)
 
 
+class NeighborItem(BaseModel):
+    """One entry of the operating system's neighbour (ARP / NDP) table: a device this machine has recently
+    exchanged traffic with on its own network. Read from the OS cache; observing it sends nothing."""
+
+    ip: str = Field(max_length=64)
+    mac: str = Field(pattern=r"^[0-9a-f]{2}(?::[0-9a-f]{2}){5}$")  # lower-case, colon-separated
+    interface: str | None = Field(default=None, max_length=64)
+    state: str | None = Field(default=None, max_length=32)  # as the OS reports it: reachable, stale, ...
+    is_gateway: bool = False  # the OS routes its default traffic through this address
+
+
 class MetricSample(BaseModel):
     metric: str = Field(max_length=64)
     value: float = Field(allow_inf_nan=False)  # NaN cannot be stored and would lose the whole batch
@@ -199,6 +210,7 @@ class CheckOutput(BaseModel):
     events: list[LogEvent] = Field(default_factory=list)
     software: list[SoftwareItem] = Field(default_factory=list)
     metrics: list[MetricSample] = Field(default_factory=list)
+    neighbors: list[NeighborItem] = Field(default_factory=list)
     # Findings are reconciled (resolved when absent) only within this scope, e.g. one network target.
     reconcile_scope: str = ""
 

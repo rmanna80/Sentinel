@@ -13,6 +13,7 @@ from ..models import AppSetting
 DEFAULTS: dict[str, Any] = {
     "notifications": {
         "min_severity": "high",  # notify for new findings and alerts at or above this
+        "new_network_devices": True,  # tell me when a computer sees a device on its network for the first time
         "quiet_hours_enabled": False,
         "quiet_start": "22:00",
         "quiet_end": "07:00",
@@ -105,6 +106,7 @@ class _Strict(BaseModel):
 
 class NotificationSettings(_Strict):
     min_severity: Literal["critical", "high", "medium", "low", "info"]
+    new_network_devices: StrictBool
     quiet_hours_enabled: StrictBool
     quiet_start: _Clock
     quiet_end: _Clock

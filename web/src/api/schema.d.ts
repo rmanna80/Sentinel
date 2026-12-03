@@ -1376,6 +1376,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/network/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Network Devices */
+        get: operations["list_network_devices_api_network_devices_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/network/devices/{entry_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Network Device */
+        patch: operations["update_network_device_api_network_devices__entry_id__patch"];
+        trace?: never;
+    };
     "/api/assistant/status": {
         parameters: {
             query?: never;
@@ -2458,6 +2492,8 @@ export interface components {
             software?: components["schemas"]["SoftwareItem"][];
             /** Metrics */
             metrics?: components["schemas"]["MetricSample"][];
+            /** Neighbors */
+            neighbors?: components["schemas"]["NeighborItem"][];
             /**
              * Reconcile Scope
              * @default
@@ -4021,6 +4057,85 @@ export interface components {
             metric: string;
             /** Points */
             points: components["schemas"]["MetricPoint"][];
+        };
+        /**
+         * NeighborItem
+         * @description One entry of the operating system's neighbour (ARP / NDP) table: a device this machine has recently
+         *     exchanged traffic with on its own network. Read from the OS cache; observing it sends nothing.
+         */
+        NeighborItem: {
+            /** Ip */
+            ip: string;
+            /** Mac */
+            mac: string;
+            /** Interface */
+            interface?: string | null;
+            /** State */
+            state?: string | null;
+            /**
+             * Is Gateway
+             * @default false
+             */
+            is_gateway: boolean;
+        };
+        /** NetworkDeviceList */
+        NetworkDeviceList: {
+            /** Device Id */
+            device_id: number;
+            /** Items */
+            items: components["schemas"]["NetworkDeviceOut"][];
+            /** Total */
+            total: number;
+            /** New Unreviewed */
+            new_unreviewed: number;
+            /** Last Read At */
+            last_read_at: string | null;
+            /** Limits */
+            limits: string;
+        };
+        /** NetworkDeviceOut */
+        NetworkDeviceOut: {
+            /** Id */
+            id: number;
+            /** Device Id */
+            device_id: number;
+            /** Mac */
+            mac: string;
+            /** Ips */
+            ips: string[];
+            /** Interface */
+            interface: string | null;
+            /** State */
+            state: string | null;
+            /** Is Gateway */
+            is_gateway: boolean;
+            /** Randomized */
+            randomized: boolean;
+            /** In Baseline */
+            in_baseline: boolean;
+            /** Label */
+            label: string | null;
+            /** Trusted */
+            trusted: boolean;
+            /**
+             * First Seen
+             * Format: date-time
+             */
+            first_seen: string;
+            /**
+             * Last Seen
+             * Format: date-time
+             */
+            last_seen: string;
+            /** Times Seen */
+            times_seen: number;
+        };
+        /** NetworkDeviceUpdate */
+        NetworkDeviceUpdate: {
+            /** Label */
+            label?: string | null;
+            /** Trusted */
+            trusted?: boolean | null;
         };
         /** NetworkFact */
         NetworkFact: {
@@ -8087,6 +8202,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NetworkSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_network_devices_api_network_devices_get: {
+        parameters: {
+            query: {
+                device_id: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkDeviceList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_network_device_api_network_devices__entry_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkDeviceUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkDeviceOut"];
                 };
             };
             /** @description Validation Error */

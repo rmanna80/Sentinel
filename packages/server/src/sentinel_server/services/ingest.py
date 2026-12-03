@@ -51,6 +51,8 @@ MAX_FINDINGS_PER_RESULT = 2000
 MAX_EVIDENCE_PER_RESULT = 100
 MAX_EVENTS_PER_RESULT = 5000
 MAX_SOFTWARE_PER_RESULT = 20000
+MAX_NEIGHBORS_PER_RESULT = 2000
+MAX_NETWORK_DEVICES_PER_OBSERVER = 5000  # a flood of invented addresses must not fill the database
 MAX_METRICS_PER_RESULT = 200
 MAX_EVENT_DATA_BYTES = 16 * 1024
 TERMINAL_STATUSES = frozenset({ScanStatus.COMPLETED, ScanStatus.PARTIAL, ScanStatus.FAILED, ScanStatus.CANCELLED})
@@ -217,7 +219,7 @@ def _check_limits(result: CheckRunResult) -> None:
     for name, items, limit in (
         ("findings", out.findings, MAX_FINDINGS_PER_RESULT), ("evidence items", out.evidence, MAX_EVIDENCE_PER_RESULT),
         ("events", out.events, MAX_EVENTS_PER_RESULT), ("software items", out.software, MAX_SOFTWARE_PER_RESULT),
-        ("metrics", out.metrics, MAX_METRICS_PER_RESULT),
+        ("metrics", out.metrics, MAX_METRICS_PER_RESULT), ("neighbours", out.neighbors, MAX_NEIGHBORS_PER_RESULT),
     ):
         if len(items) > limit:
             raise IngestError(f"result for {result.check_id} has {len(items)} {name}; the limit is {limit}")
@@ -257,6 +259,10 @@ def record_result(db: Session, scan: Scan, device: Device, result: CheckRunResul
             _store_software(db, device, scan, result)
             hooks.fire("software_ingested", db, device, scan, run)
         _store_metrics(db, device, result.output.metrics)
+        if result.check_id == "net.neighbors":
+            from .network_devices import record_neighbors
+
+            record_neighbors(db, device, result.output.neighbors, limit=MAX_NETWORK_DEVICES_PER_OBSERVER)
     elif result.output is not None:
         # Evidence from a check that did not complete is still worth keeping; findings are not applied.
         _store_evidence(db, run, result)

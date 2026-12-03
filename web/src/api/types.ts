@@ -102,6 +102,9 @@ export type NetworkScanRequest = S["NetworkScanRequest"];
 export type NetworkScanCreate = S["NetworkScanCreate"];
 export type NetworkPreview = S["NetworkPreview"];
 export type NetworkSummary = S["NetworkSummary"];
+export type NetworkDeviceOut = S["NetworkDeviceOut"];
+export type NetworkDeviceList = S["NetworkDeviceList"];
+export type NetworkDeviceUpdate = S["NetworkDeviceUpdate"];
 export type NetworkFact = S["NetworkFact"];
 
 // Assistant

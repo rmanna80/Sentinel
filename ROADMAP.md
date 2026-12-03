@@ -67,11 +67,24 @@ audit, a repeatable performance baseline, this roadmap.
 | Collector lag made visible (D-20) | Open |
 | Event-subscription collector on Windows; eBPF on Linux | Open: needs hardware |
 
-## Phase 3 — network visibility
+## Phase 3 — Sentinel Net (network visibility)
 
-Existing: scoped, allowlisted network scans and passive Wi-Fi survey import. Open: per-process connection
-inventory from telemetry already collected, DNS visibility where Sysmon provides it, a baseline of normal
-destinations per device. No packet capture and no scanning outside the scope the user sets.
+| Item | State |
+| --- | --- |
+| Scoped, allowlisted service scans, TLS and header checks; passive Wi-Fi survey import | Existing |
+| Device inventory from each computer's own neighbour table (IPv4 and IPv6 on Linux, IPv4 on Windows): first and last seen, address history, router flag, random-address flag, owner's name and trusted mark | Done. Passive: nothing is sent on the network |
+| Quiet baseline on first reading, one notice per new device afterwards, switchable in settings | Done |
+| Disappearance tracking | Done as "last seen"; no alert, because absence from a neighbour table proves nothing |
+| Manufacturer from the hardware address | Open: needs the IEEE registry shipped as a data file; nothing is guessed meanwhile |
+| Fold authorised discovery-scan results into the same inventory; IPv6 neighbours on Windows | Next |
+| Per-process connection summary and new-destination detection from telemetry already collected | Open |
+| DNS metadata (Sysmon event 22 is already mapped; no rule or view uses it) | Open |
+| Topology view; port exposure history per device | Open |
+| Adapters for Zeek, Suricata or Pi-hole logs (import only) | Open |
+| Standalone Raspberry Pi sensor | Open: needs Phase 7's mutual TLS first, and a Pi on a mirrored port or router to test |
+
+Not planned: packet payload capture or any interception of encrypted traffic. Visibility limits (HTTPS,
+encrypted DNS, switched networks, VPNs) will be documented with the monitoring features as they land.
 
 ## Phase 4 — assistant
 

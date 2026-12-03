@@ -93,6 +93,12 @@
     "ps.winlog_defender_since_cursor": {
       "exit_code": 0,
       "stdout": "{\"Newest\":3335,\"Events\":[]}"
+    },
+    "arp.table": {
+      "stdout": "\r\nInterface: 192.168.1.14 --- 0x7\r\n  Internet Address      Physical Address      Type\r\n  192.168.1.1           3c-84-6a-11-22-33     dynamic   \r\n  192.168.1.20          b8-27-eb-aa-bb-cc     dynamic   \r\n  192.168.1.52          f2-3d-90-71-0e-a4     dynamic   \r\n  192.168.1.255         ff-ff-ff-ff-ff-ff     static    \r\n  224.0.0.22            01-00-5e-00-00-16     static    \r\n"
+    },
+    "route.print_v4": {
+      "stdout": "IPv4 Route Table\r\nActive Routes:\r\nNetwork Destination        Netmask          Gateway       Interface  Metric\r\n          0.0.0.0          0.0.0.0      192.168.1.1     192.168.1.14     25\r\n"
     }
   },
   "registry": {

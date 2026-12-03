@@ -23,6 +23,10 @@ are when the work landed in the repository.
   shells started by forked web-server workers are tied to the server on Linux; the mass-encryption rule no
   longer fires on build tools, archivers and sync clients; suppressions judge only the acting program and can
   be managed with `sentinel-agent config --suppress PROGRAM --reason WHY [--rule ID]`.
+- Sentinel Net: a **Devices on the network** tab lists what each computer has seen on its own network, read
+  from the operating system's neighbour table (nothing is sent). The first reading is a quiet baseline; a
+  hardware address seen for the first time afterwards raises one notice (switch in Settings). You can name and
+  trust devices. Migration `0005` adds the table.
 - `react-router` updated to 8.5.3 for two advisories (neither reachable: the dashboard does no server rendering).
 - Behaviour changes to know about: suppressions written as a bare file name or matched through a parent now
   need `match_name_anywhere` / `match_parent`; `crontab` edits and systemd drop-ins are reported; a dismissed detection comes back if the behaviour recurs after 24 quiet

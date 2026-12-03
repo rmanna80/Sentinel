@@ -5,6 +5,7 @@ from __future__ import annotations
 from sentinel_core.checks import Check
 
 from .common.dependencies import ProjectDependencies
+from .common.neighbors import NetworkNeighbors
 from .common.network import DnsConfiguration, ListeningPorts, NetworkInterfaces, SuspiciousProcessLocations, UnusualOutbound
 from .common.resources import ResourceDiagnostics
 from .common.secrets_scan import SecretsScan
@@ -57,6 +58,7 @@ ALL_CHECKS: list[type[Check]] = [
     UnusualOutbound,
     DnsConfiguration,
     NetworkInterfaces,
+    NetworkNeighbors,
     # Linux posture
     LinuxUpdates,
     UnattendedUpgrades,
