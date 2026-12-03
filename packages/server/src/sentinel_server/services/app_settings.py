@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, ValidationError, field_validator
 from sqlalchemy.orm import Session
 
 from ..models import AppSetting
@@ -85,3 +87,99 @@ def _merge(default: dict[str, Any], value: dict[str, Any]) -> dict[str, Any]:
 
 def integration_enabled(db: Session, name: str) -> bool:
     return bool(get_setting(db, "integrations").get(name, {}).get("enabled"))
+
+
+# --------------------------------------------------------------------------- validation
+#
+# Settings are stored as JSON and read by pages and by the background loop. A value of the wrong type does not
+# fail when it is saved; it fails later, every time something reads it (a page returns 500, a background job
+# stops). So every group has a schema, and a value is checked against it before it is stored.
+
+_Text = Annotated[str, Field(max_length=320)]
+_Clock = Annotated[str, Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")]
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class NotificationSettings(_Strict):
+    min_severity: Literal["critical", "high", "medium", "low", "info"]
+    quiet_hours_enabled: StrictBool
+    quiet_start: _Clock
+    quiet_end: _Clock
+    timezone: _Text
+    email_enabled: StrictBool
+    email_to: _Text
+    smtp_host: Annotated[str, Field(max_length=253)]
+    smtp_port: Annotated[StrictInt, Field(ge=1, le=65535)]
+    smtp_username: _Text
+    smtp_from: _Text
+    smtp_starttls: StrictBool
+
+    @field_validator("timezone")
+    @classmethod
+    def _known_zone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError) as exc:
+            raise ValueError("unknown time zone (example: America/New_York)") from exc
+        return value
+
+
+class _Switch(_Strict):
+    enabled: StrictBool
+
+
+class _HackerNews(_Switch):
+    min_points: Annotated[StrictInt, Field(ge=0, le=100_000)] = 20
+    refresh_hours: Annotated[StrictInt, Field(ge=1, le=24 * 30)] = 6
+
+
+class _Ollama(_Switch):
+    url: Annotated[str, Field(max_length=200)]
+    model: Annotated[str, Field(min_length=1, max_length=128, pattern=r"^\S+$")]
+
+
+class IntegrationSettings(_Strict):
+    osv: _Switch
+    nvd: _Switch
+    kev: _Switch
+    epss: _Switch
+    msrc: _Switch
+    hibp: _Switch
+    pwned_passwords: _Switch
+    hackernews: _HackerNews
+    ollama: _Ollama
+
+
+class FieldDataSettings(_Strict):
+    own_ssids: Annotated[list[Annotated[str, Field(max_length=64)]], Field(max_length=256)]
+    own_bssids: Annotated[list[Annotated[str, Field(max_length=32)]], Field(max_length=1024)]
+
+
+class RetentionSettings(_Strict):
+    log_event_days: Annotated[StrictInt, Field(ge=1, le=3650)]
+    metric_days: Annotated[StrictInt, Field(ge=1, le=3650)]
+
+
+SCHEMAS: dict[str, type[BaseModel]] = {
+    "notifications": NotificationSettings,
+    "integrations": IntegrationSettings,
+    "field_data": FieldDataSettings,
+    "retention": RetentionSettings,
+}
+
+
+class InvalidSetting(ValueError):
+    """A settings value failed its schema. ``str()`` is a short message safe to show to the user."""
+
+
+def validated(key: str, value: dict[str, Any]) -> dict[str, Any]:
+    """Return ``value`` checked against the schema for ``key``, or raise :class:`InvalidSetting`."""
+    try:
+        return SCHEMAS[key].model_validate(value).model_dump()
+    except ValidationError as exc:
+        first = exc.errors()[0]
+        where = ".".join(str(part) for part in first["loc"]) or key
+        raise InvalidSetting(f"{where}: {first['msg']}") from exc

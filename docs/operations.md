@@ -37,7 +37,19 @@ This saves every raw command output and registry read to a JSON file shaped exac
 uv run sentinel-server backup --out C:\backups\sentinel-2026-10-26.db   # safe while running
 ```
 
-Restore: stop the server, replace `sentinel.db` in the data folder with the backup (delete any `sentinel.db-wal`/`-shm` files), start the server.
+Restore: stop the server, replace `sentinel.db` in the data folder with the backup (delete any `sentinel.db-wal`/`-shm` files), then:
+
+```powershell
+uv run sentinel-server migrate           # bring the restored database to the current schema
+uv run sentinel-server verify-audit      # expect "anchor_mismatch": the backup is older than the anchor
+uv run sentinel-server reanchor-audit    # accept the restored log as the new starting point
+```
+
+The audit log keeps a record of its last sealed entry outside the database. A restored backup is, to that
+record, indistinguishable from someone deleting the newest entries, so the server refuses to seal anything
+new until you confirm the restore with `reanchor-audit`. It checks the restored chain and its signatures
+first and refuses if they do not hold; `--force` accepts a log that fails those checks and writes an audit
+entry saying so. Run it only when you have just restored a backup yourself.
 
 ## Upgrades
 
@@ -69,6 +81,11 @@ To build the same zip by hand: `scripts/build-web.sh`, then `scripts/package-rel
 - "Signatures were made with a signing key that is no longer in the credential store": the key was deleted or
   the data moved to another account. A new key is created automatically; earlier signatures can then only be
   checked from an export made while the old key was present.
+- `verify-audit` reports `anchor_mismatch`, `unanchored` or `untagged_entries` and you did not just restore a
+  backup or upgrade: treat it as tampering with the database file. Export the log, keep the file, and compare
+  it with your last backup before running `reanchor-audit`.
+- The agent prints "did not answer" and exits with code 3: the server is not running. The agent waits two
+  minutes for a server that is still starting before giving up.
 - Agent rejected (401): enroll again from Devices > Enroll a device.
 - Start fresh: stop the server and delete the data folder.
 

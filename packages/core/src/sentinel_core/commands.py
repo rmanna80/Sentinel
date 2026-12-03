@@ -47,13 +47,13 @@ def validate_param(kind: ParamKind, value: object) -> str:
     if value.startswith("-"):
         raise CommandParamError("parameters may not start with '-'")
     if kind is ParamKind.JOURNAL_CURSOR:
-        if not _CURSOR_RE.match(value):
+        if not _CURSOR_RE.fullmatch(value):  # fullmatch: '$' would allow a trailing newline
             raise CommandParamError("invalid journal cursor")
         return value
     if kind is ParamKind.TARGET:
         return validate_target(value)
     if kind is ParamKind.PORT_LIST:
-        if not _PORT_LIST_RE.match(value):
+        if not _PORT_LIST_RE.fullmatch(value):
             raise CommandParamError("invalid port list")
         for part in value.split(","):
             for p in part.split("-"):
@@ -69,15 +69,30 @@ def validate_param(kind: ParamKind, value: object) -> str:
 
 
 def validate_target(value: str) -> str:
+    """Return the canonical form of an IP address, CIDR range or DNS hostname, or raise.
+
+    A target is handed to tools (nmap) that have a richer target grammar than "one host", so anything that is
+    not unambiguously one of those three shapes is refused:
+
+    * ``10.0-255.0-255.1`` and ``0-255.0-255.0-255.0-255`` are legal DNS labels character by character, but
+      nmap reads ``a-b`` inside an octet as a range. A real hostname's last label always contains a letter, so
+      a "hostname" whose last label has none is refused. That also refuses the legacy numeric spellings of an
+      address (``2130706433``, ``0177.0.0.1``), which should be written as the address they mean.
+    * IPv6 zone identifiers (``fe80::1%eth0``) are free-form text after the ``%`` and are refused.
+    """
     value = value.strip()
+    if "%" in value:
+        raise CommandParamError("IPv6 zone identifiers are not accepted")
     try:
         if "/" in value:
             return str(ipaddress.ip_network(value, strict=False))
         return str(ipaddress.ip_address(value))
     except ValueError:
         pass
-    if _HOSTNAME_RE.match(value):
-        return value.rstrip(".").lower()
+    if _HOSTNAME_RE.fullmatch(value):
+        host = value.rstrip(".").lower()
+        if any(ch.isalpha() for ch in host.rsplit(".", 1)[-1]):
+            return host
     raise CommandParamError("target must be an IP address, CIDR range or hostname")
 
 

@@ -102,7 +102,7 @@ That file holds raw command output in the same format as the test fixtures. It c
 
 ## Integrations
 
-Every server-side integration starts **switched off**: until you turn one on, nothing leaves this computer. Turn them on and off on the **Integrations** page; every request is logged on the **Outbound data** tab. (Pwned Passwords is on by default because it only runs when you type a password into its check yourself, and only five characters of its hash are sent. Vulnerability matching needs OSV, Microsoft and NVD switched on.)
+Until you act, nothing leaves this computer. Every integration that sends data on its own starts **switched off**. The one exception is Pwned Passwords, which is switched on but only runs when you type a password into its check yourself, and then sends five characters of its hash. Turn integrations on and off on the **Integrations** page; every request is logged on the **Outbound data** tab. Vulnerability matching needs OSV, Microsoft and NVD switched on.
 
 | Integration | Used for | What leaves your machine | Key |
 | --- | --- | --- | --- |
@@ -237,6 +237,14 @@ The design and reasoning are written up chapter by chapter in
   [docs/operations.md](docs/operations.md#releases)).
 - Android companion app for device settings exposed through public APIs.
 
+## Security and project documents
+
+- [SECURITY.md](SECURITY.md): how to report a vulnerability.
+- [THREAT_MODEL.md](THREAT_MODEL.md): who Sentinel defends against and where it stops.
+- [docs/audit/](docs/audit/REPOSITORY_AUDIT.md): the December 2026 audit, every finding and its state.
+- [ROADMAP.md](ROADMAP.md): what is planned and what is waiting on a decision.
+- [CHANGELOG.md](CHANGELOG.md), [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## License
 
-Private project. Have I Been Pwned data is licensed CC BY 4.0 and attributed wherever it is shown.
+No licence has been chosen, so all rights are reserved: you may read the code, but nothing here grants permission to use, copy or distribute it. Private project. Have I Been Pwned data is licensed CC BY 4.0 and attributed wherever it is shown.

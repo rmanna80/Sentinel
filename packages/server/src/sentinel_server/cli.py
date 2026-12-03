@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import getpass
 import logging
+import os
 import re
 import sys
 
@@ -39,6 +40,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
         return 2
     from .app import create_app
 
+    if os.name == "posix":
+        os.umask(0o077)  # the database, its journal files, reports and logs are created owner-only
     app = create_app(settings)
     print(f"Sentinel {settings.mode.value} mode on http://127.0.0.1:{settings.port}  (data: {settings.data_dir})")
     uvicorn.run(app, host="127.0.0.1", port=settings.port, log_level="info", proxy_headers=False,
@@ -205,6 +208,22 @@ def cmd_verify_audit(args: argparse.Namespace) -> int:
     return 0 if intact and signed.ok else 1
 
 
+def cmd_reanchor_audit(args: argparse.Namespace) -> int:
+    """Accept this database's audit log as the one to continue from. For use after restoring a backup.
+
+    Run ``sentinel-server migrate`` first if the backup was made by an older version.
+    """
+    from . import audit
+    from .db import init_engine, session_scope
+
+    settings = _settings(args)
+    init_engine(settings.db_url)
+    with session_scope() as db:
+        ok, message = audit.reanchor(db, force=args.force)
+    print(message, file=sys.stdout if ok else sys.stderr)
+    return 0 if ok else 1
+
+
 def cmd_export_audit(args: argparse.Namespace) -> int:
     """Write the audit log, its signatures and the public key to one file for verification elsewhere."""
     import json
@@ -315,6 +334,9 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("--limit", type=int, help="ask only the first N questions")
     a.add_argument("--json", metavar="FILE", help="write every question, answer and verdict as JSON")
     sub.add_parser("verify-audit", help="check the audit log hash chain and its signatures")
+    ra = sub.add_parser("reanchor-audit",
+                        help="after restoring a backup: accept this database's audit log as the one to continue")
+    ra.add_argument("--force", action="store_true", help="accept even if the newest entry has no valid signature")
     x = sub.add_parser("export-audit", help="write the signed audit log to a file that verifies offline")
     x.add_argument("--out", required=True)
     v = sub.add_parser("verify-audit-export", help="verify an exported audit log (no database needed)")
@@ -331,6 +353,7 @@ def main(argv: list[str] | None = None) -> int:
             "eval-assistant": cmd_eval_assistant,
             "export-audit": cmd_export_audit, "verify-audit-export": cmd_verify_audit_export,
             "verify-audit": cmd_verify_audit, "create-enrollment-code": cmd_enrollment_code,
+            "reanchor-audit": cmd_reanchor_audit,
             "backup": cmd_backup}[args.cmd](args)
 
 

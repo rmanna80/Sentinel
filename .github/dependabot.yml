@@ -1,0 +1,25 @@
+# Weekly dependency update pull requests, grouped so each ecosystem arrives as one reviewable change.
+# CI (tests on Linux and Windows, type checks, pip-audit and npm audit) runs on every one of them.
+version: 2
+updates:
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      python:
+        patterns: ["*"]
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+    groups:
+      web:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]

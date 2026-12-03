@@ -132,3 +132,15 @@
   color: var(--sn-text-2);
   max-width: 60ch;
 }
+
+.caveats {
+  margin: var(--mantine-spacing-xs) 0 0;
+  padding-left: 1.1rem;
+  font-size: var(--mantine-font-size-sm);
+  color: var(--mantine-color-dimmed);
+  line-height: 1.45;
+}
+
+.caveats li + li {
+  margin-top: 4px;
+}

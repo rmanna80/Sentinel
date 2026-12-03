@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -93,21 +94,34 @@ class SafeCommandRunner:
             creationflags=creationflags,
             shell=False,
         )
+        # Output is read as it arrives and counted against the cap while the program is still running. Waiting
+        # for it to exit first would let a command that never stops writing take all of the agent's memory
+        # before the cap was ever looked at.
+        out = _BoundedReader(proc.stdout, spec.max_output_bytes, stop_at_limit=True)
+        err = _BoundedReader(proc.stderr, _STDERR_KEEP_BYTES, stop_at_limit=False)
         deadline = start + spec.timeout
         while True:
             try:
-                out_b, err_b = proc.communicate(timeout=0.5)
-                break
+                proc.wait(timeout=0.1)
             except subprocess.TimeoutExpired:
-                if self._cancelled():
-                    _kill(proc)
-                    raise CommandCancelled(f"{spec.name} cancelled") from None
-                if time.monotonic() > deadline:
-                    _kill(proc)
-                    raise CommandTimedOut(f"{spec.name} exceeded {spec.timeout:.0f}s") from None
-        duration = int((time.monotonic() - start) * 1000)
-        if len(out_b) > spec.max_output_bytes:
+                pass
+            if out.overflowed:
+                _kill(proc)
+                raise CommandFailed(f"{spec.name} produced more than {spec.max_output_bytes} bytes")
+            if proc.returncode is not None:
+                break
+            if self._cancelled():
+                _kill(proc)
+                raise CommandCancelled(f"{spec.name} cancelled")
+            if time.monotonic() > deadline:
+                _kill(proc)
+                raise CommandTimedOut(f"{spec.name} exceeded {spec.timeout:.0f}s")
+        out.join()
+        err.join()
+        if out.overflowed:
             raise CommandFailed(f"{spec.name} produced more than {spec.max_output_bytes} bytes")
+        out_b, err_b = out.data, err.data
+        duration = int((time.monotonic() - start) * 1000)
         result = CommandResult(
             exit_code=proc.returncode,
             stdout=out_b.decode("utf-8", errors="replace"),
@@ -139,14 +153,62 @@ def parse_json_output(name: str, stdout: str) -> Any:
         raise CommandFailed(f"{name} did not return valid JSON: {exc.msg}") from exc
 
 
+_STDERR_KEEP_BYTES = 64 * 1024  # stderr is only ever shown as a short reason; the rest is drained and dropped
+
+
+class _BoundedReader:
+    """Reads a pipe on its own thread, keeping at most ``limit`` bytes.
+
+    ``stop_at_limit`` is for stdout: going over the cap is an error, so reading stops and ``overflowed`` is
+    set for the caller to act on. Without it (stderr) the pipe keeps being drained so the program cannot
+    block on a full pipe, but nothing beyond the limit is kept.
+    """
+
+    def __init__(self, pipe: Any, limit: int, *, stop_at_limit: bool) -> None:
+        self._pipe, self._limit, self._stop = pipe, limit, stop_at_limit
+        self._chunks: list[bytes] = []
+        self._size = 0
+        self.overflowed = False
+        self._thread = threading.Thread(target=self._run, name="sentinel-command-output", daemon=True)
+        self._thread.start()
+
+    def _run(self) -> None:
+        try:
+            while chunk := self._pipe.read1(65536):
+                room = self._limit - self._size
+                if len(chunk) > room:
+                    self.overflowed = True
+                    if self._stop:
+                        return
+                    chunk = chunk[:max(room, 0)]
+                if chunk:
+                    self._chunks.append(chunk)
+                    self._size += len(chunk)
+        except (OSError, ValueError):  # the pipe was closed under us when the process was killed
+            pass
+
+    def join(self) -> None:
+        self._thread.join(timeout=5)
+
+    @property
+    def data(self) -> bytes:
+        return b"".join(self._chunks)
+
+
 def _kill(proc: subprocess.Popen[bytes]) -> None:
     try:
         proc.kill()
     finally:
         try:
-            proc.communicate(timeout=5)
+            proc.wait(timeout=5)
         except Exception:  # noqa: S110 - best effort cleanup after kill
             pass
+        for pipe in (proc.stdout, proc.stderr):
+            if pipe is not None:
+                try:
+                    pipe.close()
+                except OSError:
+                    pass
 
 
 def windows_module_path() -> str | None:

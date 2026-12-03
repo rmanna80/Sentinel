@@ -17,6 +17,7 @@ tractable (the process tree, the windowed state, lineage attribution) is the reu
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -137,6 +138,21 @@ def _as_int(raw: object) -> int | None:
         return None
 
 
+_CUT = " ... [cut short]"
+
+
+def _clip(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[: limit - len(_CUT)] + _CUT
+
+
+def _bounded_key(key: str, limit: int = 512) -> str:
+    """A dedup key within the model's limit. An over-long key keeps a readable prefix and ends in a digest of
+    the whole, so two different long keys stay different and the same one stays the same."""
+    if len(key) <= limit:
+        return key
+    return key[: limit - 65] + ":" + hashlib.sha256(key.encode("utf-8", "replace")).hexdigest()
+
+
 # --------------------------------------------------------------------------- rule base
 
 
@@ -163,8 +179,13 @@ class Rule:
             if g and g not in guids:
                 guids.append(g)
         host = next((e.host for e in events if e.host), "")
+        # Rules build these strings from event fields (command lines, paths), which can be as long as the
+        # collector allows. A detection must still be constructible, so every one is brought within the
+        # model's limits here rather than trusting each rule to do it.
+        summary, explanation = _clip(summary, 1000), _clip(explanation, 8000)
+        dedup_key = _bounded_key(dedup_key)
         return Detection(
-            rule_id=self.id, title=self.title, summary=summary, explanation=explanation,
+            rule_id=self.id, title=_clip(self.title, 300), summary=summary, explanation=explanation,
             severity=severity or self.severity, confidence=confidence or self.confidence,
             kind=FindingKind.HEURISTIC, technique_ids=techniques,
             technique_names=attack.names(techniques), host=host,

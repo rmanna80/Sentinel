@@ -16,7 +16,7 @@ from ..deps import AuthContext, current_auth
 from ..models import AuditEntry, OutboundRequest
 from ..schemas import AuditOut, AuditVerify, Page
 from ..services import secrets
-from ..services.app_settings import DEFAULTS, get_setting, set_setting
+from ..services.app_settings import DEFAULTS, InvalidSetting, get_setting, set_setting, validated
 
 router = APIRouter(prefix="/api", tags=["admin"])
 
@@ -74,7 +74,15 @@ def put_setting(key: str, body: dict[str, Any], auth: AuthContext = Depends(curr
     unknown = set(body) - set(default)
     if unknown:
         raise HTTPException(422, f"Unknown settings: {sorted(unknown)}")
-    merged = {**get_setting(db, key), **body}
+    current = get_setting(db, key)
+    # Nested groups (one integration's settings) merge field by field, so {"osv": {"enabled": true}} does not
+    # erase that integration's other settings.
+    merged = {k: ({**current[k], **v} if isinstance(v, dict) and isinstance(current.get(k), dict) else v)
+              for k, v in {**current, **body}.items()}
+    try:
+        merged = validated(key, merged)
+    except InvalidSetting as exc:
+        raise HTTPException(422, f"Invalid setting: {exc}") from exc
     if key == "integrations":
         _validate_integrations(merged)
     value = set_setting(db, key, merged)

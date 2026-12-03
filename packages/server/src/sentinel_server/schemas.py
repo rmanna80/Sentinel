@@ -75,6 +75,8 @@ class DeviceSummary(DeviceOut):
     raw_score: int
     coverage: float | None
     incomplete: bool
+    stale: bool = False
+    score_caveats: list[str] = []
     open_findings: int
     threat_level: str
     counts: dict[str, int]

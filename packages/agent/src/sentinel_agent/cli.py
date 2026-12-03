@@ -13,6 +13,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import httpx
 from pydantic import BaseModel
 from sentinel_core.checks import AgentState, Check, CheckContext
 from sentinel_core.models import (
@@ -110,6 +111,24 @@ def fixture_context_factory(fixture: dict[str, Any], host: HostInfo, config: Age
                               cancelled=cancelled)
 
     return factory
+
+
+# Checks an elevated run never performs, whatever the server asks for. They take targets or folders as
+# parameters, and gain nothing from administrator rights.
+ELEVATED_EXCLUDED_PROFILES = frozenset({"network", "malware"})
+
+
+def elevated_limits(config: AgentConfig, registry: CheckRegistry) -> tuple[AgentConfig, CheckRegistry]:
+    """What an elevated run is allowed to use from the standard user's settings: as little as possible.
+
+    The agent's settings file lives in the user's profile, so anything running as that user can edit it. An
+    elevated run therefore ignores every folder list in it (they widen what the agent may read), and drops
+    the checks that scan other hosts or user-chosen folders. Sentinel X telemetry is never run elevated.
+    """
+    from dataclasses import replace
+
+    limited = replace(config, malware_scan_paths=[], project_paths=[], sigma_rule_paths=[], telemetry_enabled=False)
+    return limited, registry.without_profiles(ELEVATED_EXCLUDED_PROFILES)
 
 
 def is_loopback_url(url: str) -> bool:
@@ -269,6 +288,26 @@ def _telemetry_step(client: Any, engine: Any, host: HostInfo, config: AgentConfi
         log.warning("telemetry skipped this cycle: %s", exc)
 
 
+SERVER_WAIT_SECONDS = 120  # at sign-in the agent can start before the server has finished starting
+
+
+def _hello_when_ready(client: Any, host: HostInfo, catalog: Any, *, wait: float | None = None,
+                      sleep: Callable[[float], None] = time.sleep) -> None:
+    """Say hello, waiting for a server that is still starting instead of dying with a traceback."""
+    deadline = time.monotonic() + (SERVER_WAIT_SECONDS if wait is None else wait)
+    delay = 2.0
+    while True:
+        try:
+            client.hello(host, catalog)
+            return
+        except httpx.TransportError:
+            if time.monotonic() + delay > deadline:
+                raise
+            log.info("server not reachable yet; trying again in %.0f s", delay)
+            sleep(delay)
+            delay = min(delay * 2, 15.0)
+
+
 def cmd_run(args: argparse.Namespace, registry: CheckRegistry) -> int:
     from .transport import AuthError, ServerClient
 
@@ -276,7 +315,17 @@ def cmd_run(args: argparse.Namespace, registry: CheckRegistry) -> int:
     if not config.server_url:
         print("Not enrolled. Run: sentinel-agent enroll --server http://127.0.0.1:8765 --code <code>", file=sys.stderr)
         return 2
-    token = load_token(config.server_url)
+    try:
+        # agent.json is a plain file: check the address again here, not only when enrolling.
+        server_url = validate_server_url(config.server_url or "")
+        config.server_url = server_url
+    except ValueError as exc:
+        print(f"The saved server address is not usable ({exc}). Enroll again.", file=sys.stderr)
+        return 2
+    catalog = registry.descriptors()  # the server is told about every check, including ones this run declines
+    if args.elevated:
+        config, registry = elevated_limits(config, registry)
+    token = load_token(server_url)
     if not token:
         print("No device token found. Enroll again.", file=sys.stderr)
         return 2
@@ -295,16 +344,20 @@ def cmd_run(args: argparse.Namespace, registry: CheckRegistry) -> int:
     if args.elevated and not host.is_elevated:
         print("--elevated needs an administrator shell. Use scripts/elevated-scan.ps1.", file=sys.stderr)
         return 2
-    if args.elevated and not is_loopback_url(config.server_url):
+    if args.elevated and not is_loopback_url(server_url):
         # The server URL comes from a file the standard user can edit; admin-only data stays on this machine.
         print("Elevated scans only report to a Sentinel server on this computer (127.0.0.1).", file=sys.stderr)
         return 2
-    client = ServerClient(config.server_url, token)
+    client = ServerClient(server_url, token)
     try:
-        client.hello(host, registry.descriptors())
+        _hello_when_ready(client, host, catalog)
     except AuthError as exc:
         print(str(exc), file=sys.stderr)
         return 2
+    except httpx.HTTPError as exc:
+        print(f"The Sentinel server at {server_url} did not answer ({type(exc).__name__}). "
+              "Start it, then run the agent again.", file=sys.stderr)
+        return 3
     try:
         import psutil
 

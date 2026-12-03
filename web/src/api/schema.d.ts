@@ -221,8 +221,10 @@ export interface paths {
          * Ingest Detections
          * @description Receive behavioural detections from the agent's detection engine (conclusions only, with evidence).
          *
-         *     A detection is upserted on (device, dedup_key): a repeat of the same behaviour updates the one row and
-         *     bumps its count rather than piling up. Nothing in the payload is ever executed.
+         *     A detection is upserted on (device, dedup_key): a repeat of the same behaviour updates the one row
+         *     rather than piling up. Delivery is idempotent: the agent re-sends a batch it is not sure arrived, and a
+         *     detection whose latest event is no newer than what is stored changes nothing. Nothing in the payload is
+         *     ever executed.
          */
         post: operations["ingest_detections_api_agent_detections_post"];
         delete?: never;
@@ -2882,6 +2884,16 @@ export interface components {
             coverage: number | null;
             /** Incomplete */
             incomplete: boolean;
+            /**
+             * Stale
+             * @default false
+             */
+            stale: boolean;
+            /**
+             * Score Caveats
+             * @default []
+             */
+            score_caveats: string[];
             /** Open Findings */
             open_findings: number;
             /** Threat Level */
@@ -4175,6 +4187,16 @@ export interface components {
             coverage: number | null;
             /** Incomplete */
             incomplete: boolean;
+            /**
+             * Stale
+             * @default false
+             */
+            stale: boolean;
+            /**
+             * Score Caveats
+             * @default []
+             */
+            score_caveats: string[];
             /** Checks Completed */
             checks_completed: number;
             /** Checks Applicable */

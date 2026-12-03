@@ -36,3 +36,29 @@ describe("ScoreCard", () => {
     expect(screen.getByText("Medium")).toBeInTheDocument();
   });
 });
+
+describe("ScoreCard limits", () => {
+  const base = {
+    rawScore: 100,
+    coverage: 1,
+    checksCompleted: 20,
+    checksApplicable: 20,
+    threatLevel: "informational",
+    scoreBasis: "Starts at 100. A score needs at least 75% of applicable checks.",
+  };
+
+  it("states what a shown score does not cover", () => {
+    const caveat = "300 of 300 installed software items have not been checked against vulnerability data.";
+    renderUi(<ScoreCard {...base} score={100} caveats={[caveat]} />);
+    expect(screen.getByTestId("score-value")).toHaveTextContent("100");
+    expect(screen.getByRole("list", { name: "Limits of this score" })).toHaveTextContent(caveat);
+  });
+
+  it("does not show a number for a stale scan, and says why", () => {
+    const why = "The last posture scan that finished is 400 days old, so no score is shown. Run a full or posture scan.";
+    renderUi(<ScoreCard {...base} score={null} stale caveats={[why]} />);
+    expect(screen.getByTestId("score-value")).toHaveTextContent("Incomplete");
+    expect(screen.getByText(why)).toBeInTheDocument();
+    expect(screen.queryByText(/Only 20 of 20/)).not.toBeInTheDocument();
+  });
+});

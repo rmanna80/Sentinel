@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 import httpx
 from pydantic import BaseModel, Field, field_validator
 from sentinel_core.checks import Check, CheckContext, SkipCheck
+from sentinel_core.commands import validate_target
 from sentinel_core.models import CheckOutput, Platform, Severity
 
 from ... import __version__
@@ -33,7 +34,11 @@ class HeaderParams(BaseModel):
             if "@" in parts.netloc:  # any user info, even an empty one ("http://@host/")
                 raise ValueError("URLs with credentials are not allowed")
             _ = parts.port  # raises ValueError for an invalid port
-            check_target(parts.hostname)  # the agent's own limits, whatever the server sent
+            # The agent's own limits, whatever the server sent. The host must be a plain address or ASCII
+            # hostname (validate_target), and the limits are applied to the host the HTTP client will
+            # actually connect to as well: IDNA turns "169\u3002254\u3002169\u3002254" into 169.254.169.254.
+            check_target(validate_target(parts.hostname))
+            check_target(httpx.URL(v.strip()).host)
             out.append(v.strip())
         return out
 

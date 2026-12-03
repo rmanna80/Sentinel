@@ -35,7 +35,7 @@ _TEXT_EXTS = frozenset({
     ".conf", ".properties", ".sh", ".ps1", ".tf", ".pem", ".key", ".txt", ".md",
 })
 # Well-known secret-bearing files that have no ordinary extension.
-_KEY_EXACT_NAMES = frozenset({".npmrc", ".netrc", "id_rsa", "id_dsa", "id_ecdsa"})
+_KEY_EXACT_NAMES = frozenset({".npmrc", ".netrc", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519"})
 _KEY_EXTS = frozenset({".pem", ".key"})
 # .env files that are templates, not real credentials.
 _ENV_EXCLUDE = frozenset({".env.example", ".env.sample", ".env.template"})

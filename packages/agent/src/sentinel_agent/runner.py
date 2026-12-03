@@ -31,7 +31,7 @@ from sentinel_core.models import (
     Severity,
     utcnow,
 )
-from sentinel_core.redaction import redact
+from sentinel_core.redaction import redact, redact_text
 
 from .registry import CheckRegistry
 from .safe_commands import CommandCancelled, CommandFailed, CommandRefused, CommandTimedOut
@@ -121,9 +121,12 @@ def finalize_output(output: CheckOutput) -> CheckOutput:
         data, _ = redact(event.data)
         message, _ = redact(event.message)
         events.append(event.model_copy(update={"data": data, "message": message}))
-    return output.model_copy(
-        update={"evidence": evidence, "events": events, "software": output.software[:MAX_SOFTWARE_PER_CHECK]}
-    )
+    # Finding text is written by checks from what they observed (a startup command, a response header), so it
+    # can carry a secret just as evidence can. ``subject_key`` is left alone: it identifies the finding.
+    findings = [f.model_copy(update={"title": redact_text(f.title)[0], "impact": redact_text(f.impact)[0]})
+                for f in output.findings]
+    return output.model_copy(update={"evidence": evidence, "events": events, "findings": findings,
+                                     "software": output.software[:MAX_SOFTWARE_PER_CHECK]})
 
 
 def decide_status(output: CheckOutput) -> CheckStatus:
@@ -306,8 +309,8 @@ class ScanRunner:
             check_id=cls.id,
             check_version=cls.version,
             status=status,
-            skip_reason=skip,
-            error_message=error,
+            skip_reason=None if skip is None else redact_text(skip)[0],
+            error_message=None if error is None else redact_text(error)[0],  # may quote a command's stderr
             started_at=started_at,
             finished_at=finished,
             duration_ms=max(0, int((finished - started_at).total_seconds() * 1000)),

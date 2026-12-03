@@ -14,13 +14,21 @@ escape hatch for anything a specific collector wants to carry that has no first-
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from .models import Confidence, FindingKind, Severity
+from .redaction import redact, redact_text
+
+
+def _as_utc(value: datetime) -> datetime:
+    """Every timestamp is timezone-aware. One without a zone is taken as UTC, which is what collectors emit;
+    mixing the two kinds would make every time comparison in the engine raise."""
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value
+
 
 # --------------------------------------------------------------------------- events
 
@@ -83,6 +91,11 @@ class TelemetryEvent(BaseModel):
 
     details: dict[str, Any] = Field(default_factory=dict)  # collector extras: hashes, new value data, ...
 
+    @field_validator("ts")
+    @classmethod
+    def _aware(cls, value: datetime) -> datetime:
+        return _as_utc(value)
+
 
 # --------------------------------------------------------------------------- detections
 
@@ -122,3 +135,27 @@ class Detection(BaseModel):
     process_guids: list[str] = Field(default_factory=list, max_length=50)
     events: list[TelemetryEvent] = Field(default_factory=list)  # verbatim evidence
     process_tree: list[ProcessSnapshot] = Field(default_factory=list)  # ancestry context
+
+    @field_validator("first_ts", "last_ts")
+    @classmethod
+    def _aware(cls, value: datetime) -> datetime:
+        return _as_utc(value)
+
+
+def redact_detection(detection: Detection) -> Detection:
+    """A copy of ``detection`` with secrets removed from everything that can carry a command line.
+
+    A detection's evidence is the triggering events themselves, and a command line is exactly where a
+    password or token typed on the command line ends up. This runs on the agent before a detection is sent
+    and again on the server before it is stored.
+    """
+    def text(value: str | None) -> str | None:
+        return None if value is None else redact_text(value)[0]
+
+    events = [e.model_copy(update={"command_line": text(e.command_line), "details": redact(e.details)[0]})
+              for e in detection.events]
+    tree = [p.model_copy(update={"command_line": text(p.command_line)}) for p in detection.process_tree]
+    return detection.model_copy(update={
+        "summary": redact_text(detection.summary)[0], "explanation": redact_text(detection.explanation)[0],
+        "events": events, "process_tree": tree,
+    })

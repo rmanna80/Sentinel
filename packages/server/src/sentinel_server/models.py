@@ -283,6 +283,9 @@ class AuditEntry(Base):
     detail: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     prev_hash: Mapped[str] = mapped_column(String(64))
     hash: Mapped[str] = mapped_column(String(64))
+    # HMAC made when the row was written, with a key that is not in the database. Only rows whose tag is valid
+    # are ever sealed, so a row inserted directly into the table is never chained or signed.
+    auth: Mapped[str | None] = mapped_column(String(64))
 
 
 class AuditSignature(Base):

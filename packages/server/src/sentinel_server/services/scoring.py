@@ -3,18 +3,20 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import timedelta
 from typing import Any
 
 from sentinel_core.models import OPEN_FINDING_STATUSES, SEVERITY_RANK, CheckStatus, Severity
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..models import Alert, CheckRun, FindingRecord, Scan
+from ..models import Alert, CheckRun, FindingRecord, Scan, SoftwareRecord, now
 
 WEIGHTS = {Severity.CRITICAL: 20, Severity.HIGH: 8, Severity.MEDIUM: 3, Severity.LOW: 1, Severity.INFO: 0}
 OPEN_STATUSES = [s.value for s in OPEN_FINDING_STATUSES]
 OPEN_ALERT_STATUSES = ["new", "acknowledged", "investigating"]
 POSTURE_SCAN_TYPES = ("full", "posture")
+STALE_AFTER = timedelta(days=30)  # a score built on an older scan describes a machine that may no longer exist
 
 
 def counts_toward_score(f: FindingRecord) -> bool:
@@ -48,6 +50,8 @@ class Posture:
     open_findings: int = 0
     threat_level: str = "informational"
     basis_scan_id: int | None = None
+    stale: bool = False
+    caveats: list[str] = field(default_factory=list)  # plain-language limits on what the number means
 
     def as_dict(self) -> dict[str, Any]:
         return self.__dict__.copy()
@@ -89,17 +93,47 @@ def latest_posture_scan(db: Session, device_id: int) -> Scan | None:
     ).scalar_one_or_none()
 
 
+def _caveats(db: Session, device_id: int, scan: Scan | None) -> tuple[bool, list[str]]:
+    """What the number does not cover. A clean score must not be read as "checked and fine" when it is not."""
+    stale, out = False, []
+    if scan is not None and scan.completed_at is not None:
+        age = now() - scan.completed_at
+        if age > STALE_AFTER:
+            stale = True
+            out.append(f"The last posture scan that finished is {age.days} days old, so no score is shown. "
+                       "Run a full or posture scan.")
+        failed_since = db.execute(
+            select(func.count(Scan.id)).where(
+                Scan.device_id == device_id, Scan.scan_type.in_(POSTURE_SCAN_TYPES), Scan.status == "failed",
+                Scan.requested_at > scan.completed_at)).scalar_one()
+        if failed_since:
+            out.append(f"{failed_since} newer posture scan(s) failed; this score is from the last one that finished.")
+    present = SoftwareRecord.is_present.is_(True)
+    total = db.execute(select(func.count(SoftwareRecord.id)).where(
+        SoftwareRecord.device_id == device_id, present)).scalar_one()
+    unchecked = db.execute(select(func.count(SoftwareRecord.id)).where(
+        SoftwareRecord.device_id == device_id, present,
+        SoftwareRecord.match_status.in_(("pending", "error")))).scalar_one()
+    if unchecked:
+        out.append(f"{unchecked} of {total} installed software items have not been checked against vulnerability "
+                   "data (sources are off, pending or failing), so known-vulnerable software may be missing "
+                   "from this score.")
+    return stale, out
+
+
 def device_posture(db: Session, device_id: int, min_coverage: float) -> Posture:
     counts, total_open = open_finding_counts(db, [device_id])
     raw = score_from_counts(counts)
     scan = latest_posture_scan(db, device_id)
     completed, applicable = coverage_of(list(scan.check_runs)) if scan else (0, 0)
     coverage = (completed / applicable) if applicable else None
-    incomplete = coverage is None or coverage < min_coverage
+    stale, caveats = _caveats(db, device_id, scan)
+    incomplete = coverage is None or coverage < min_coverage or stale
     return Posture(
         score=None if incomplete else raw, raw_score=raw, coverage=coverage, checks_completed=completed,
         checks_applicable=applicable, incomplete=incomplete, counts=counts, open_findings=total_open,
         threat_level=threat_level(db, [device_id], counts), basis_scan_id=scan.id if scan else None,
+        stale=stale, caveats=caveats,
     )
 
 
@@ -120,7 +154,24 @@ def fleet_posture(db: Session, device_ids: list[int], min_coverage: float) -> Po
         checks_applicable=applicable, incomplete=incomplete, counts=counts,
         open_findings=sum(p.open_findings for p in per),
         threat_level=threat_level(db, device_ids, counts),
+        stale=any(p.stale for p in per),
+        caveats=list(dict.fromkeys(c for p in per for c in p.caveats)) if len(per) == 1 else _fleet_caveats(per),
     )
+
+
+def _fleet_caveats(per: list[Posture]) -> list[str]:
+    out = []
+    stale = sum(1 for p in per if p.stale)
+    if stale:
+        out.append(f"{stale} device(s) have no posture scan from the last {STALE_AFTER.days} days, so no score is shown.")
+    limited = sum(1 for p in per if any("vulnerability data" in c for c in p.caveats))
+    if limited:
+        out.append(f"{limited} device(s) have installed software that has not been checked against vulnerability "
+                   "data, so known-vulnerable software may be missing from this score.")
+    failed = sum(1 for p in per if any("failed" in c for c in p.caveats))
+    if failed:
+        out.append(f"{failed} device(s) have failed posture scans newer than the one their score is based on.")
+    return out
 
 
 def scan_snapshot(db: Session, scan: Scan, min_coverage: float) -> dict[str, Any]:

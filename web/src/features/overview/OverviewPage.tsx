@@ -76,6 +76,8 @@ function OverviewBody({ data, days, onDaysChange }: { data: Overview; days: numb
           checksApplicable={data.checks_applicable}
           threatLevel={data.threat_level}
           scoreBasis={data.score_basis}
+          stale={data.stale}
+          caveats={data.score_caveats}
         />
         <div className={classes.rightCol}>
           <Counters data={data} />

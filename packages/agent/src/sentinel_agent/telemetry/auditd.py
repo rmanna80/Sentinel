@@ -34,6 +34,7 @@ how the agent reads audit records without root), and never executes anything it 
 from __future__ import annotations
 
 import ipaddress
+import logging
 import re
 import shlex
 from collections import OrderedDict
@@ -42,7 +43,10 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from pydantic import ValidationError
 from sentinel_core.telemetry import EventKind, TelemetryEvent
+
+log = logging.getLogger(__name__)
 
 _HEADER = re.compile(r"type=(?P<type>[A-Z_0-9]+)\s+msg=audit\((?P<secs>\d+)\.(?P<ms>\d+):(?P<serial>\d+)\):\s*(?P<body>.*)")
 _FIELD = re.compile(r'(?P<key>[A-Za-z_][\w\[\]]*)=(?:"(?P<quoted>[^"]*)"|(?P<bare>\S*))')
@@ -122,8 +126,12 @@ def parse_line(line: str) -> AuditRecord | None:
     if m is None:
         return None
     fields, bare = _fields(m.group("body"))
-    when = datetime.fromtimestamp(int(m.group("secs")) + int(m.group("ms")[:3].ljust(3, "0")) / 1000, tz=UTC)
-    return AuditRecord(m.group("type"), when, int(m.group("serial")), fields, bare)
+    try:
+        when = datetime.fromtimestamp(int(m.group("secs")) + int(m.group("ms")[:3].ljust(3, "0")) / 1000, tz=UTC)
+        serial = int(m.group("serial"))
+    except (ValueError, OverflowError, OSError):  # an absurd timestamp or serial: not a record we can place in time
+        return None
+    return AuditRecord(m.group("type"), when, serial, fields, bare)
 
 
 def record_from_journal(entry: dict[str, Any]) -> AuditRecord | None:
@@ -272,7 +280,10 @@ def events_from_records(records: Iterable[AuditRecord], host: str, state: AuditS
         groups.setdefault((record.when, record.serial), []).append(record)
     events: list[TelemetryEvent] = []
     for key in sorted(groups, key=lambda k: (k[0], k[1])):
-        events.extend(events_from_group(groups[key], host, state))
+        try:
+            events.extend(events_from_group(groups[key], host, state))
+        except (ValidationError, ValueError, OverflowError) as exc:  # one bad event never stops the rest
+            log.warning("skipping an audit event that does not fit the event model: %s", str(exc).splitlines()[0][:200])
     return events
 
 

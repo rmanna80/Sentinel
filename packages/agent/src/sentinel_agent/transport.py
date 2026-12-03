@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import time
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 from sentinel_core.models import (
@@ -27,6 +28,8 @@ from . import __version__
 
 log = logging.getLogger(__name__)
 
+DETECTIONS_PER_POST = 100  # well under the server's per-request limit, and small enough to stay fast
+
 
 class AuthError(Exception):
     pass
@@ -38,7 +41,12 @@ class ServerClient:
         headers = {"User-Agent": f"sentinel-agent/{__version__}"}
         if token:
             headers["Authorization"] = f"Bearer {token}"
-        self._client = httpx.Client(base_url=server_url, timeout=timeout, headers=headers, transport=transport)
+        # Proxy settings from the environment (HTTP_PROXY, ALL_PROXY, the Windows system proxy) must never apply
+        # to the local server: they would send the device token and every result to the proxy host. A remote
+        # HTTPS server may legitimately sit behind a proxy, so only loopback addresses are exempted.
+        local = urlparse(server_url).hostname in ("127.0.0.1", "localhost", "::1")
+        self._client = httpx.Client(base_url=server_url, timeout=timeout, headers=headers, transport=transport,
+                                    trust_env=not local)
 
     def close(self) -> None:
         self._client.close()
@@ -83,10 +91,14 @@ class ServerClient:
         self._request("POST", "/api/agent/metrics", json=[s.model_dump(mode="json") for s in samples], retries=1)
 
     def send_detections(self, detections: list[Detection]) -> None:
-        if not detections:
-            return
-        body = [d.model_dump(mode="json") for d in detections]
-        self._request("POST", "/api/agent/detections", json=body, retries=1)
+        """Post detections in batches the server accepts. Raises if any batch is not confirmed.
+
+        The server treats a detection it already has as a no-op, so the caller may simply send the whole set
+        again after a failure.
+        """
+        for i in range(0, len(detections), DETECTIONS_PER_POST):
+            body = [d.model_dump(mode="json") for d in detections[i:i + DETECTIONS_PER_POST]]
+            self._request("POST", "/api/agent/detections", json=body, retries=1).raise_for_status()
 
     def complete(self, scan_id: int, status: ScanStatus, error: str | None = None) -> None:
         body = ScanCompletion(status=status, error=error).model_dump(mode="json")

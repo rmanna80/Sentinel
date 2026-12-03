@@ -149,34 +149,70 @@ _KNOWN_MODIFIERS = _STRING_MODIFIERS | set(_NUMERIC) | {"all", "re", "cidr", "wi
 _DASHES = ("-", "/", "\N{EN DASH}", "\N{EM DASH}", "\N{HORIZONTAL BAR}")
 
 
-def _unescape(pattern: str) -> tuple[str, bool]:
-    """Apply Sigma's escaping and translate the result to a regular expression.
+_ANY, _ONE = object(), object()  # the two wildcards, kept apart from literal '*' and '?' characters
+
+
+def _unescape(pattern: str) -> tuple[list[Any], bool]:
+    """Apply Sigma's escaping and split a value into literal characters and wildcards.
 
     In a Sigma value ``*`` and ``?`` are wildcards and the backslash escapes exactly three things: ``\\*``
     and ``\\?`` are a literal asterisk and question mark, and ``\\\\`` is one literal backslash. A
     backslash before anything else is just a backslash, which is why Windows paths can be written plainly.
-    Returns ``(regex_source, has_wildcard)``; when there is no wildcard, ``regex_source`` is unused and the
-    caller compares the literal text from :func:`_literal` directly.
+    Returns ``(tokens, has_wildcard)``; a run of ``*`` collapses to one.
     """
-    out: list[str] = []
+    out: list[Any] = []
     wildcard = False
     i = 0
     while i < len(pattern):
         ch = pattern[i]
         if ch == "\\" and i + 1 < len(pattern) and pattern[i + 1] in "\\*?":
-            out.append(re.escape(pattern[i + 1]))
+            out.append(pattern[i + 1])
             i += 2
             continue
         if ch == "*":
-            out.append(".*")
+            if not out or out[-1] is not _ANY:
+                out.append(_ANY)
             wildcard = True
         elif ch == "?":
-            out.append(".")
+            out.append(_ONE)
             wildcard = True
         else:
-            out.append(re.escape(ch))
+            out.append(ch)
         i += 1
-    return "".join(out), wildcard
+    return out, wildcard
+
+
+def _glob_match(tokens: list[Any], text: str) -> bool:
+    """Whole-string wildcard match that cannot blow up.
+
+    The value being tested is a command line or path the *attacker* writes, so the matcher's worst case
+    matters more than its average. A regular expression built from ``a*b*c*d`` backtracks polynomially in
+    the number of wildcards (seconds to hours on one 8 KB command line). This walks the text once and only
+    ever returns to the most recent ``*``: at most len(text) * len(tokens) steps, whatever the input.
+    """
+    t = p = 0
+    star, mark = -1, 0
+    n, m = len(text), len(tokens)
+    while t < n:
+        if p < m and (tokens[p] is _ONE or tokens[p] == text[t]):
+            t += 1
+            p += 1
+        elif p < m and tokens[p] is _ANY:
+            star, mark = p, t
+            p += 1
+        elif star >= 0:
+            p = star + 1
+            mark += 1
+            t = mark
+        else:
+            return False
+    while p < m and tokens[p] is _ANY:
+        p += 1
+    return p == m
+
+
+# A group containing a quantifier, itself quantified: the classic catastrophic-backtracking shape.
+_NESTED_QUANTIFIER = re.compile(r"\((?:[^()\\]|\\.)*[+*}](?:[^()\\]|\\.)*\)\s*(?:[+*]|\{\d)")
 
 
 def _literal(pattern: str) -> str:
@@ -186,12 +222,13 @@ def _literal(pattern: str) -> str:
 
 def _string_test(kind: str | None, expected: str, cased: bool) -> Callable[[str], bool]:
     want = expected if cased else expected.lower()
-    source, wildcard = _unescape(want)
+    tokens, wildcard = _unescape(want)
     if wildcard:
-        prefix = "" if kind in ("contains", "endswith") else r"\A"
-        suffix = "" if kind in ("contains", "startswith") else r"\Z"
-        compiled = re.compile(f"{prefix}{source}{suffix}", re.DOTALL)
-        return lambda actual: compiled.search(actual) is not None
+        if kind in ("contains", "endswith") and tokens[0] is not _ANY:
+            tokens = [_ANY, *tokens]
+        if kind in ("contains", "startswith") and tokens[-1] is not _ANY:
+            tokens = [*tokens, _ANY]
+        return lambda actual: _glob_match(tokens, actual)
     text = _literal(want)
     if kind == "contains":
         return lambda actual: text in actual
@@ -220,6 +257,9 @@ def _value_test(modifiers: list[str], expected: Any) -> ValueTest:
             re.DOTALL if "s" in modifiers else 0)
         if "i" in modifiers:
             flags |= re.IGNORECASE
+        if _NESTED_QUANTIFIER.search(str(expected)):
+            # (a+)+ and friends take exponential time on input chosen to hurt; the input here is hostile.
+            raise SigmaUnsupported("regular expression repeats a group that itself repeats (unsafe on hostile input)")
         try:
             compiled = re.compile(str(expected), flags)
         except re.error as exc:

@@ -189,7 +189,7 @@ class SoftwareItem(BaseModel):
 
 class MetricSample(BaseModel):
     metric: str = Field(max_length=64)
-    value: float
+    value: float = Field(allow_inf_nan=False)  # NaN cannot be stored and would lose the whole batch
     ts: datetime
 
 

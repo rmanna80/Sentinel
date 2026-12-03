@@ -12,6 +12,7 @@ from types import ModuleType
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from sentinel_core.local_secrets import write_private_text
 from sqlalchemy import func, select
 
 from . import __version__, audit, phases
@@ -74,7 +75,7 @@ def _prepare_setup_token(app: FastAPI, settings: Settings) -> None:
         return
     token = new_token(12)
     app.state.setup_token = token
-    token_file.write_text(token + "\n", encoding="utf-8")
+    write_private_text(token_file, token + "\n")  # whoever reads this file can claim the admin account
     banner = (f"\n  First-time setup: open http://127.0.0.1:{settings.port} and enter this setup token:\n\n"
               f"      {token}\n\n  (also saved to {token_file})\n")
     print(banner, flush=True)
@@ -109,7 +110,10 @@ def create_app(settings: Settings | None = None, *, start_background: bool = Tru
 
     app = FastAPI(title="Sentinel", version=__version__, lifespan=lifespan,
                   docs_url="/api/docs" if settings.mode.value != "production" else None,
-                  redoc_url=None, openapi_url="/api/openapi.json")
+                  redoc_url=None,
+                  # The dashboard's types are generated at build time; a running production server has no
+                  # reason to hand its full route inventory to a caller who has not signed in.
+                  openapi_url="/api/openapi.json" if settings.mode.value != "production" else None)
     app.state.settings = settings
     app.state.background = loop
     app.state.setup_token = None
@@ -131,6 +135,13 @@ def create_app(settings: Settings | None = None, *, start_background: bool = Tru
     async def http_error(request: Request, exc: HTTPException) -> JSONResponse:
         return JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers=exc.headers)
 
+    @app.exception_handler(Exception)
+    async def unexpected_error(request: Request, exc: Exception) -> JSONResponse:
+        # Handled here (not by Starlette's outermost error middleware) so the response still passes through
+        # the security-header middleware. The detail never includes the exception.
+        log.exception("unhandled error on %s %s", request.method, request.url.path)
+        return JSONResponse({"detail": "Internal error"}, status_code=500)
+
     _mount_dashboard(app, settings.static_dir())
 
     # Order matters: the last one added runs first. Host check, then body size, then headers.
@@ -148,7 +159,7 @@ def _mount_dashboard(app: FastAPI, static: Path) -> None:
 
     @app.get("/{path:path}", include_in_schema=False, response_model=None)
     def spa(path: str) -> FileResponse | HTMLResponse:
-        if path.startswith("api/"):
+        if path.startswith("api/") or "\x00" in path:
             raise HTTPException(404, "Not found")
         candidate = (static / path).resolve()
         # Only serve real files inside the static folder; everything else gets the app shell.

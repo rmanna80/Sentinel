@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+import json
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sentinel_core.models import (
@@ -18,8 +20,8 @@ from sentinel_core.models import (
     ScanPlan,
     ScanType,
 )
-from sentinel_core.telemetry import Detection
-from sqlalchemy import select
+from sentinel_core.telemetry import Detection, redact_detection
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from .. import audit
@@ -32,7 +34,12 @@ from ..services.ingest import IngestError, apply_host, complete_scan, extend_lea
 from ..services.notify import notify
 
 MAX_DETECTIONS_PER_POST = 500
+MAX_EVENTS_PER_DETECTION = 50
+MAX_TREE_PER_DETECTION = 32
+MAX_EVIDENCE_BYTES_PER_DETECTION = 256 * 1024
 NOTIFY_SEVERITIES = {"critical", "high"}
+# A dismissed detection whose behaviour recurs after this much silence is shown again.
+REOPEN_AFTER_QUIET = timedelta(hours=24)
 
 router = APIRouter(prefix="/api/agent", tags=["agent"])
 
@@ -45,10 +52,21 @@ def enroll(body: EnrollRequest, request: Request, db: Session = Depends(get_db),
     code = db.execute(
         select(EnrollmentCode).where(EnrollmentCode.code_hash == hash_token(normalize_code(body.code)))
     ).scalar_one_or_none()
-    if code is None or code.used_at is not None or code.expires_at <= now():
+    usable = code is not None and code.used_at is None and code.expires_at > now()
+    if usable:
+        # Claim the code in one statement. Two requests arriving together both see it unused above; only the
+        # one whose UPDATE actually changes the row may continue, so a code enrolls exactly one device.
+        assert code is not None
+        claimed = db.execute(update(EnrollmentCode)
+                             .where(EnrollmentCode.id == code.id, EnrollmentCode.used_at.is_(None))
+                             .values(used_at=now()))
+        usable = claimed.rowcount == 1  # type: ignore[attr-defined]
+    if not usable:
+        db.rollback()
         audit.record(db, "anonymous", "device.enroll_failed", None, None, {"ip": client_ip(request)})
         db.commit()
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Enrollment code is invalid, used or expired")
+    assert code is not None
     token = new_token()
     device = Device(name=body.host.hostname, hostname=body.host.hostname, os_family=body.host.os_family.value,
                     os_name=body.host.os_name, os_version=body.host.os_version, arch=body.host.arch,
@@ -56,8 +74,7 @@ def enroll(body: EnrollRequest, request: Request, db: Session = Depends(get_db),
     apply_host(device, body.host)
     db.add(device)
     db.flush()
-    code.used_at = now()
-    code.device_id = device.id
+    db.execute(update(EnrollmentCode).where(EnrollmentCode.id == code.id).values(device_id=device.id))
     audit.record(db, "system", "device.enrolled", "device", device.id, {"hostname": device.hostname})
     db.commit()
     return EnrollResponse(device_id=device.id, device_token=token)
@@ -155,43 +172,80 @@ def complete(scan_id: int, body: ScanCompletion, device: Device = Depends(curren
     return Response(status_code=204)
 
 
+def _aware(ts: datetime) -> datetime:
+    return ts.replace(tzinfo=UTC) if ts.tzinfo is None else ts
+
+
+def _bounded_evidence(det: Detection) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """A detection's events and process tree as JSON, capped in count and in total size."""
+    events = [e.model_dump(mode="json") for e in det.events[:MAX_EVENTS_PER_DETECTION]]
+    tree = [p.model_dump(mode="json") for p in det.process_tree[:MAX_TREE_PER_DETECTION]]
+    while events and len(json.dumps(events, default=str)) > MAX_EVIDENCE_BYTES_PER_DETECTION:
+        events.pop()  # the earliest events are the ones that explain the detection; drop from the end
+    return events, tree
+
+
 @router.post("/detections", status_code=204)
 def ingest_detections(body: list[Detection], device: Device = Depends(current_device),
                       db: Session = Depends(get_db)) -> Response:
     """Receive behavioural detections from the agent's detection engine (conclusions only, with evidence).
 
-    A detection is upserted on (device, dedup_key): a repeat of the same behaviour updates the one row and
-    bumps its count rather than piling up. Nothing in the payload is ever executed."""
+    A detection is upserted on (device, dedup_key): a repeat of the same behaviour updates the one row
+    rather than piling up. Delivery is idempotent: the agent re-sends a batch it is not sure arrived, and a
+    detection whose latest event is no newer than what is stored changes nothing. Nothing in the payload is
+    ever executed."""
+    if len(body) > MAX_DETECTIONS_PER_POST:
+        # Refused whole, never cut short: a silent cut would make the agent believe the rest was stored.
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                            f"At most {MAX_DETECTIONS_PER_POST} detections per request")
     device.last_seen_at = now()
-    for det in body[:MAX_DETECTIONS_PER_POST]:
-        events = [e.model_dump(mode="json") for e in det.events]
-        tree = [p.model_dump(mode="json") for p in det.process_tree]
+    stored = 0
+    for incoming in body:
+        det = redact_detection(incoming)  # the agent redacts too; the server does not rely on that
+        first_ts, last_ts = _aware(det.first_ts), _aware(det.last_ts)
+        dedup_key = det.dedup_key[:512]
+        events, tree = _bounded_evidence(det)
         existing = db.execute(select(BehaviorDetection).where(
             BehaviorDetection.device_id == device.id,
-            BehaviorDetection.dedup_key == det.dedup_key)).scalar_one_or_none()
+            BehaviorDetection.dedup_key == dedup_key)).scalar_one_or_none()
         if existing is not None:
+            if last_ts <= existing.last_ts:
+                continue  # the same occurrence delivered again
+            quiet_for = last_ts - existing.last_ts
             existing.count += 1
-            existing.last_ts = max(existing.last_ts, det.last_ts)
+            existing.last_ts = last_ts
             existing.severity = det.severity.value
             existing.events, existing.process_tree = events, tree  # keep the latest occurrence's evidence
+            stored += 1
+            if existing.status == "dismissed" and quiet_for >= REOPEN_AFTER_QUIET:
+                # Dismissing says "this occurrence is fine", not "never tell me about this again". The same
+                # behaviour coming back after a long silence is news, so it returns to the working view.
+                existing.status = "new"
+                if det.severity.value in NOTIFY_SEVERITIES:
+                    notify(db, severity=det.severity.value, kind="behavior",
+                           title=f"Behavioural detection seen again: {det.title}"[:300], body=det.summary,
+                           link=f"/behavior/{existing.id}",
+                           dedupe_key=f"behavior:{device.id}:{dedup_key}:{last_ts.isoformat()}")
             continue
         row = BehaviorDetection(
             device_id=device.id, rule_id=det.rule_id, title=det.title[:300], summary=det.summary[:1000],
             explanation=det.explanation, severity=det.severity.value, confidence=det.confidence.value,
             technique_ids=det.technique_ids, technique_names=det.technique_names,
-            host=(det.host or device.hostname)[:256], dedup_key=det.dedup_key[:512],
+            host=(det.host or device.hostname)[:256], dedup_key=dedup_key,
             process_guids=det.process_guids, events=events, process_tree=tree,
-            first_ts=det.first_ts, last_ts=det.last_ts, count=1, status="new",
+            first_ts=first_ts, last_ts=last_ts, count=1, status="new",
         )
         db.add(row)
         db.flush()
+        stored += 1
         if det.severity.value in NOTIFY_SEVERITIES:
             notify(db, severity=det.severity.value, kind="behavior",
                    title=f"Behavioural detection: {det.title}"[:300], body=det.summary,
-                   link=f"/behavior/{row.id}", dedupe_key=f"behavior:{device.id}:{det.dedup_key}")
+                   link=f"/behavior/{row.id}", dedupe_key=f"behavior:{device.id}:{dedup_key}")
             row.notified = True
-    audit.record(db, f"device:{device.id}", "behavior.detections_ingested", "device", device.id,
-                 {"count": len(body[:MAX_DETECTIONS_PER_POST])})
+    if stored:
+        audit.record(db, f"device:{device.id}", "behavior.detections_ingested", "device", device.id,
+                     {"received": len(body), "new_or_updated": stored})
     db.commit()
     return Response(status_code=204)
 

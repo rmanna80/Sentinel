@@ -54,10 +54,14 @@ def _basename(path: str | None) -> str:
     return tail.lower()
 
 
+NODE_COMMAND_LINE_MAX = 2048  # what the tree remembers of a command line; the event itself keeps all of it
+
+
 class ProcessTree:
-    def __init__(self, max_nodes: int = 200_000) -> None:
+    def __init__(self, max_nodes: int = 100_000) -> None:
         self.max_nodes = max_nodes
         self._nodes: OrderedDict[str, ProcessNode] = OrderedDict()  # insertion order drives eviction
+        self._exited: OrderedDict[str, None] = OrderedDict()  # exited GUIDs, oldest exit first
 
     def __len__(self) -> int:
         return len(self._nodes)
@@ -70,9 +74,12 @@ class ProcessTree:
         resolvable even when its creation was missed.
         """
         if event.kind is EventKind.PROCESS_CREATE:
+            command_line = event.command_line
+            if command_line is not None and len(command_line) > NODE_COMMAND_LINE_MAX:
+                command_line = command_line[:NODE_COMMAND_LINE_MAX]
             return self._put(ProcessNode(
                 process_guid=event.process_guid, pid=event.pid, image=event.image,
-                command_line=event.command_line, user=event.user,
+                command_line=command_line, user=event.user,
                 parent_guid=event.parent_guid, parent_image=event.parent_image, start_ts=event.ts,
             ))
 
@@ -82,38 +89,39 @@ class ProcessTree:
                 process_guid=event.process_guid, pid=event.pid, image=event.image,
                 user=event.user, start_ts=event.ts, synthesized=True,
             ))
-        if event.kind is EventKind.PROCESS_EXIT:
+        if event.kind is EventKind.PROCESS_EXIT and not node.exited:
             node.exited = True
             node.exit_ts = event.ts
+            self._exited[node.process_guid] = None
         return node
 
     def _put(self, node: ProcessNode) -> ProcessNode:
         # A repeated create for the same GUID (should not happen) just refreshes the existing node.
         self._nodes.pop(node.process_guid, None)
+        self._exited.pop(node.process_guid, None)
         self._nodes[node.process_guid] = node
         self._evict_if_needed()
         return node
 
     def _evict_if_needed(self) -> None:
-        if len(self._nodes) <= self.max_nodes:
-            return
-        over = len(self._nodes) - self.max_nodes
-        # First pass: drop the oldest *exited* processes. Live lineage is never evicted to make room.
-        for guid in list(self._nodes):
-            if over <= 0:
-                break
-            if self._nodes[guid].exited:
-                del self._nodes[guid]
-                over -= 1
-        # If still over (an implausible number of live processes), drop the oldest regardless.
-        while over > 0 and self._nodes:
-            self._nodes.popitem(last=False)
-            over -= 1
+        """Make room one node at a time, in constant time.
+
+        Exited processes go first, oldest exit first, so live lineage is kept as long as possible. Only when
+        nothing has exited (a collector that reports no exits, or an implausible number of live processes)
+        is the oldest node dropped regardless. A full tree is the steady state of a long-running sensor, so
+        this path runs on every insert and must not scan.
+        """
+        while len(self._nodes) > self.max_nodes:
+            if self._exited:
+                guid, _ = self._exited.popitem(last=False)
+                self._nodes.pop(guid, None)
+            else:
+                self._nodes.popitem(last=False)
 
     def get(self, guid: str | None) -> ProcessNode | None:
         return self._nodes.get(guid) if guid else None
 
-    def ancestry(self, guid: str | None, max_depth: int = 24) -> list[ProcessNode]:
+    def ancestry(self, guid: str | None, max_depth: int = 64) -> list[ProcessNode]:
         """The acting process followed by its ancestors, nearest first. Stops at an unknown parent or a cycle."""
         chain: list[ProcessNode] = []
         seen: set[str] = set()

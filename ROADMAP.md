@@ -1,0 +1,114 @@
+# Roadmap
+
+Last updated 2026-12-03. This follows the phases of the engineering directive. Each item says what state it is
+in. "Done" means implemented with tests on the branch named; nothing here is marked done on the strength of a
+plan. Findings (AG-, D-, DA-, SA-) refer to [docs/audit/SECURITY_AUDIT.md](docs/audit/SECURITY_AUDIT.md).
+
+## Decisions only the owner can make
+
+These block specific items below and are not being decided for you.
+
+| Decision | Blocks |
+| --- | --- |
+| A licence. The repository has none, so all rights are reserved by default. | Outside contributions; any public release |
+| Merge `claude/detection-depth` and `claude/master-directive` into `main`; turn on branch protection | Everything landing on `main` |
+| Enable private vulnerability reporting in the repository's Security settings | SECURITY.md points to it |
+| Whether Sentinel will ever serve more than one machine, and if so whose (yours only, or other people's) | Phase 7 design: certificate authority, roles, tenancy |
+| Whether any response action may ever run without a person approving it | Phase 8 |
+| Code-signing certificate for Windows builds | Phase 10 installer |
+| Pricing, editions or feature limits | Not planned; nothing will be built without your say |
+
+## Needs hardware or an environment this work has not had
+
+| Item | Needs |
+| --- | --- |
+| Confirm AG-07, AG-08, AG-12 (install and launcher scripts) and fix them | A Windows machine with a standard and an administrator account |
+| Event-subscription collector (ETW or event log subscription) | Windows, to develop and to measure |
+| eBPF collector | A Linux machine with a recent kernel and root; not possible in a container |
+| Real performance numbers for the agent with telemetry on | A Windows machine in ordinary use |
+| D-05 and D-13 against a live kernel | Linux with auditd running |
+
+## Phase 0 — audit and baseline
+
+Done on `claude/master-directive`: four audit reports with reproduced evidence, the register, the architecture
+audit, a repeatable performance baseline, this roadmap.
+
+## Phase 1 — security foundation
+
+| Item | State |
+| --- | --- |
+| Security policy, threat model, contribution rules, code owners, templates, dependency updates | Done |
+| CI least privilege, actions pinned to commits, dashboard lint in CI | Done |
+| Both P0 findings; eight of ten P1 findings | Done, each with a regression test |
+| Private local files and folders; credential store used directly | Done |
+| Audit log anchored outside the database | Done |
+| AG-07 (P1, hypothetical): build the elevated environment in place from the lock file with hashes | Open: needs Windows |
+| AG-06 remainder: administrator-only configuration for the elevated agent | Open: with Phase 7 |
+| Secret scanning and static analysis jobs in CI (beyond lint, types and dependency audit) | Open |
+| Software bill of materials attached to releases | Open |
+| Remaining P3 server hardening (SA-05, SA-07, SA-09 to SA-15) | Open |
+
+## Phase 2 — Sentinel X (endpoint detection)
+
+| Item | State |
+| --- | --- |
+| Engine cannot be stopped or starved by event content (D-01, D-03, D-06, D-07, D-10 in part) | Done |
+| At-least-once delivery of detections; idempotent ingestion; reopen after dismissal (D-02, D-04, D-12) | Done |
+| Persist engine state and the outbox across restarts (D-11) | Next |
+| Linux lineage across `fork` without `exec` (D-05); auditd read boundaries (D-13) | Next |
+| Rule quality: mass-encryption false positives (D-08); variation and noise in built-in rules (D-14, D-15, D-17, D-18) | Next, measured against the corpus before and after |
+| Suppressions and per-rule switches managed from the server (D-16) | Open |
+| Sigma: reject rules that can never match (D-19); multi-event rules | Open |
+| Lab reports what it measures (D-21); collector lag is visible (D-20) | Open |
+| Event-subscription collector on Windows; eBPF on Linux | Open: needs hardware |
+
+## Phase 3 — network visibility
+
+Existing: scoped, allowlisted network scans and passive Wi-Fi survey import. Open: per-process connection
+inventory from telemetry already collected, DNS visibility where Sysmon provides it, a baseline of normal
+destinations per device. No packet capture and no scanning outside the scope the user sets.
+
+## Phase 4 — assistant
+
+Existing: read-only tools, citation checks, evaluation set, deterministic fallback. Open: claim-level
+grounding (DA-06), a context budget and overall deadline (DA-07), detections and process trees as tools.
+The assistant will not get a tool that runs anything.
+
+## Phase 5 — machine learning
+
+Not started, deliberately. The directive forbids presenting a model's output without measured quality. The
+first step is a labelled data set from the corpus and recorded benign activity, a baseline from simple
+statistics (rarity of parent and child pairs per device), and a published precision and recall. Nothing ships
+as "AI detection" before that exists.
+
+## Phase 6 — vulnerability and developer security
+
+Existing: matching through OSV, Microsoft, NVD, known-exploited and exploit-probability data; secret scanning.
+Done: the score says when software has not been checked (DA-03). Open: exact-version product identifiers
+(DA-05), re-matching unchanged inventory when new advisories arrive (DA-12), version comparison edge cases
+(DA-14), dependency manifests in project folders.
+
+## Phase 7 — command (more than one device)
+
+Not started; the port stays on loopback until all of this exists and is tested: a private certificate
+authority, per-device certificates and revocation, mutual TLS, roles, an administrator-only agent
+configuration, ingestion that batches writes (DA-09), retention for every growing table (DA-10), pagination
+on every list (SA-13).
+
+## Phase 8 — response
+
+Not started. Design constraints already fixed: actions are a separate named table (not the read-only command
+table), each needs a person's approval in the dashboard, each records what it changed and how to undo it, and
+none is destructive. First candidates: ending a process the user selects, disabling a scheduled task or
+startup entry Sentinel flagged, blocking an address in the host firewall.
+
+## Phase 9 — product
+
+Open: first-run guidance when no agent is enrolled, collector health on the dashboard, accessibility pass,
+export and deletion of all stored data, upgrade notes.
+
+## Phase 10 — release validation
+
+Existing: release workflow with checksum and signed build provenance. Open: Windows installer, signed
+binaries (needs a certificate), upgrade and rollback test from the previous release, restore test, a soak run
+of the agent with telemetry on, and an independent review before a version is called 1.0.

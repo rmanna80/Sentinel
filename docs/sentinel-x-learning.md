@@ -751,3 +751,120 @@ Raspberry Pi is `sentinel-agent telemetry`, and to compare what it prints with `
 2. A rule for `systemctl stop auditd` fires on `grep -r "systemctl stop auditd" /etc`. What is the general
    fix, and where is it implemented? (Lesson 26.)
 
+
+---
+
+## Chapter 7 — Attacking your own sensor
+
+Six chapters built a sensor and measured whether it finds attacks. This chapter asks a different question:
+what happens when the attacker knows the sensor is there? An audit of the whole pipeline
+([docs/audit/findings/detect.md](audit/findings/detect.md)) reproduced each problem below before anything was
+changed. Every lesson here is a mistake this project actually made.
+
+### Lesson 27: The input is written by the adversary
+
+A command line is not data about an attack. It is text the attacker typed. Everything the engine reads
+(command lines, file names, registry values, timestamps) is chosen by the person it is trying to catch.
+
+The worst finding was small. A detection has a field for the process it concerns, limited to 300 characters.
+A rule copied a command line into it. One command line longer than that made the rule raise an error, the
+error escaped the engine, and the collector, which only moves its bookmark after a batch succeeds, read
+the same record again. And again. Detection stopped until the agent was restarted, and all it took was one
+long command.
+
+Three separate defences now sit on that path, because each alone is one mistake away from failing:
+
+- text that goes into a detection is clipped (`_clip` in `rules.py`), and long dedup keys are replaced by a
+  prefix plus a hash, so the key stays unique but bounded;
+- the engine wraps each rule: a rule that fails on an event is counted in `engine.rule_errors`, logged once
+  with its traceback, and the other rules still see the event;
+- the collector skips a record it cannot map and still advances.
+
+> **Q:** If the first fix stops the error, why keep the other two?
+>
+> **A:** Because the first fix covers the one field that was found. The second covers every rule that will
+> ever be written, including imported ones. The third covers records that fail before any rule runs. A sensor
+> that one malformed record can stop is a sensor with an off switch the attacker can reach.
+
+### Lesson 28: Time is input too
+
+Every rule's window ("these three things within two minutes") is measured in event time, which is what makes
+replays exact. But event time comes from the event. One record stamped in the year 2099 made every
+half-finished chain look ancient, and they were all thrown away. The engine now drops events more than a day
+ahead of the real clock and counts them (`dropped_future_events`). Old timestamps are left alone: replaying
+last year's recording must keep working.
+
+### Lesson 29: Worst case, not average case
+
+Two data structures were fast in every test and catastrophically slow in production conditions.
+
+**The process tree.** When full, it made room by scanning for the oldest exited process: a walk over every
+node, on every insert. A tree is full precisely when a machine has been running for a while, so the steady
+state of a long-running agent was 16 to 55 process creations per second. The fix keeps exited processes in
+their own ordered list, so eviction takes the same time whatever the size.
+
+**Wildcards.** A Sigma value like `*\temp\*\*.exe` was turned into a regular expression with `.*` for each
+star. On text that almost matches, a regular expression engine tries every way of dividing the text between
+the stars. With four stars and 2,000 characters that was six seconds; with more, hours. The replacement
+(`_glob_match` in `sigma.py`) walks the text once and only ever returns to the most recent star, so its cost
+is at most text length times pattern length.
+
+> **Q:** The lab measured over 100,000 events per second. How did it miss both?
+>
+> **A:** It measured the cases it was given: a tree that never filled and rules with no wildcards under
+> hostile text. A throughput number describes one workload. The question to ask of any structure is "what is
+> the most expensive input, and who gets to choose it?"
+
+### Lesson 30: Sent is not delivered
+
+The engine reports a behaviour once and then stays quiet about repeats for an hour. The agent posted the
+detections to the server and did not look at the answer. If the server was restarting, the detection was
+gone: the engine believed it had reported it, and would not say it again.
+
+The agent now keeps an **outbox**. Detections go in when the engine produces them and come out only when the
+server has accepted them. That is "at least once" delivery, and it has a price: the server may receive the
+same detection twice (the answer was lost, not the request). So the server has to be **idempotent**: a
+detection whose last-seen time is not newer than what is stored changes nothing.
+
+> **Q:** Why not make delivery "exactly once" and skip the idempotency?
+>
+> **A:** Because over a network you cannot tell "the server never got it" from "the server got it and the
+> reply was lost". You can only choose which mistake to risk: losing it or sending it twice. A security tool
+> chooses twice, and makes twice harmless.
+
+### Lesson 31: A decision should expire
+
+Dismissing a detection means "I looked, this is fine". The server stored that against the behaviour's key and
+then swallowed every later occurrence with the same key, forever. Dismiss a script writing to a startup
+folder in June and the server said nothing when different malware did the same in December.
+
+A dismissal now covers an episode, not eternity: if the same behaviour comes back after 24 quiet hours, the
+detection is reopened and the user is notified again. A quick repeat stays dismissed.
+
+### Lesson 32: A lock that the burglar can re-key
+
+The audit log is a hash chain whose head is signed with a key kept outside the database. The verifier had a
+flaw that is easy to miss: when it found entries without a signature it helpfully signed them. So an attacker
+who could edit the database file rewrote history, rebuilt the chain, deleted the signatures, and asked the
+product to verify. It came back "verified", signed with the real key.
+
+The fix has three parts, all outside the database: an **anchor** recording the last sealed position, a keyed
+**tag** on every entry so rows cannot be invented, and one rule: *verification never writes*. The twelve
+attacks in `test_audit_anchor.py` each perform the tampering with plain SQL and then run the product's own
+check.
+
+### What has not been proven
+
+None of this was run on Windows. The engine fixes are platform-neutral and tested; the collector's behaviour
+under a real, busy Sysmon log is not measured. Engine state and the outbox still live in memory, so a restart
+at the wrong moment can lose a chain in progress or an unsent detection. That is the next piece of work.
+
+### Check your understanding
+
+1. One long command line used to stop detection entirely. Name the three places that now prevent it and say
+   what each one covers that the others do not. (Lesson 27.)
+2. Why does the engine drop events from the far future but accept events from the far past? (Lesson 28.)
+3. The process tree was fast in the lab and slow on a real machine. What was different? (Lesson 29.)
+4. The server receives the same detection twice. What does it do, and why is that the right design rather
+   than a workaround? (Lesson 30.)
+5. Why must an audit verifier never write to what it verifies? (Lesson 32.)

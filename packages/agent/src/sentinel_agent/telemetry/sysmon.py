@@ -40,13 +40,18 @@ registration - so they are anchored to a fixed placeholder GUID and the interest
 from __future__ import annotations
 
 import json
+import logging
 import re
+from collections.abc import Iterator
 from datetime import datetime
 from xml.etree.ElementTree import ParseError
 
+from pydantic import ValidationError
 from sentinel_core.telemetry import EventKind, TelemetryEvent
 
 from ..checks._util import as_int, parse_iso
+
+log = logging.getLogger(__name__)
 
 SYSMON_CHANNEL = "Microsoft-Windows-Sysmon/Operational"
 SYSMON_PROVIDER = "Microsoft-Windows-Sysmon"
@@ -81,6 +86,21 @@ def parse_registry_value(details: str | None) -> int | None:
 
 
 def map_sysmon(eid: int, when: datetime, host: str, data: dict[str, str], seq: int) -> TelemetryEvent | None:
+    """Translate one Sysmon event's fields into a TelemetryEvent, or None for one we do not model.
+
+    Never raises: a record whose values do not fit the event model (a negative pid, an over-long GUID, a port
+    out of range) is skipped with a log line. One bad record must not stop collection, and above all must not
+    stop the cursor from moving past it.
+    """
+    try:
+        return _map_sysmon(eid, when, host, data, seq)
+    except (ValidationError, ValueError, OverflowError) as exc:
+        log.warning("skipping a Sysmon record that does not fit the event model (event id %s): %s", eid,
+                    str(exc).splitlines()[0][:200])
+        return None
+
+
+def _map_sysmon(eid: int, when: datetime, host: str, data: dict[str, str], seq: int) -> TelemetryEvent | None:
     """Translate one Sysmon event's fields into a TelemetryEvent, or None for an id we do not model."""
     common = {"host": host[:256], "ts": when, "seq": seq}
     if eid in (8, 10):
@@ -230,7 +250,7 @@ def parse_sysmon_log(xml_text: str) -> list[TelemetryEvent]:
     from ..checks.windows.eventlogs import parse_event_xml
 
     events: list[TelemetryEvent] = []
-    for chunk in re.findall(r"<Event\b.*?</Event>", xml_text, re.DOTALL):
+    for chunk in _event_elements(xml_text):
         try:
             system, data = parse_event_xml(chunk)
         except ParseError:  # a malformed element is skipped, not fatal
@@ -246,6 +266,28 @@ def parse_sysmon_log(xml_text: str) -> list[TelemetryEvent]:
         if event is not None:
             events.append(event)
     return events
+
+
+def _event_elements(text: str) -> Iterator[str]:
+    """Each ``<Event ...>...</Event>`` element in ``text``, found with plain string searches.
+
+    A regular expression for this is quadratic on a file with many unterminated ``<Event`` openings; this is
+    linear whatever the file contains.
+    """
+    pos = 0
+    while True:
+        start = text.find("<Event", pos)
+        if start < 0:
+            return
+        after = text[start + 6:start + 7]
+        if after not in (" ", ">", "\t", "\r", "\n"):  # "<EventData", "<EventID", ...
+            pos = start + 6
+            continue
+        end = text.find("</Event>", start)
+        if end < 0:
+            return
+        yield text[start:end + 8]
+        pos = end + 8
 
 
 def _scalar(value: object) -> str | None:
@@ -293,8 +335,8 @@ def parse_evtx_json(text: str) -> list[TelemetryEvent]:
             break
         try:
             value, pos = decoder.raw_decode(text, pos)
-        except json.JSONDecodeError:
-            break  # trailing garbage: keep what parsed
+        except (json.JSONDecodeError, RecursionError):
+            break  # trailing garbage, or nesting deep enough to exhaust the parser: keep what parsed
         records.extend(value if isinstance(value, list) else [value])
     events: list[TelemetryEvent] = []
     for record in records:
