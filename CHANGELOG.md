@@ -44,6 +44,9 @@ are when the work landed in the repository.
   command line was lost across a restart (the redaction and the rest of the state were unaffected).
 - Design proposals, not implemented: [multi-device](docs/design/multi-device.md) and
   [response actions](docs/design/response.md).
+- Fixed: the protected agent for elevated scans could fail to start ("uv trampoline failed to spawn Python
+  child process") because its environment was built in one folder and moved to another. It is now built in
+  place. Run `scripts\install-elevated-agent.ps1` again as administrator after updating.
 - `react-router` updated to 8.5.3 for two advisories (neither reachable: the dashboard does no server rendering).
 - Behaviour changes to know about: suppressions written as a bare file name or matched through a parent now
   need `match_name_anywhere` / `match_parent`; `crontab` edits and systemd drop-ins are reported; a dismissed detection comes back if the behaviour recurs after 24 quiet
