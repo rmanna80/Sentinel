@@ -38,15 +38,19 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
 
 $work = Join-Path ([IO.Path]::GetTempPath()) ("sentinel-elevated-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null
-$staging = Join-Path $dest 'staging'
+# The environment is built where it will run and is never moved afterwards. A Python virtual environment
+# records the full path of its Python, so one that is built in a staging folder and then moved stops working
+# ("uv trampoline failed to spawn Python child process"). Each install gets its own folder; the launcher is
+# pointed at the new one only after everything succeeded, and older folders are removed last.
+$release = 'release-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
+$target = Join-Path $dest $release
 try {
     New-Item -ItemType Directory -Path $dest -Force | Out-Null
-    if (Test-Path $staging) { Remove-Item -Recurse -Force $staging }
-    New-Item -ItemType Directory -Path $staging | Out-Null
+    New-Item -ItemType Directory -Path $target | Out-Null
 
     # A fresh, admin-only cache and Python: nothing from the user's uv cache is reused.
-    $env:UV_CACHE_DIR = Join-Path $staging 'uv-cache'
-    $env:UV_PYTHON_INSTALL_DIR = Join-Path $staging 'python'
+    $env:UV_CACHE_DIR = Join-Path $target 'uv-cache'
+    $env:UV_PYTHON_INSTALL_DIR = Join-Path $target 'python'
     $env:UV_NO_CONFIG = '1'
 
     Write-Host 'Installing Python 3.12 for the protected agent...' -ForegroundColor Cyan
@@ -56,7 +60,7 @@ try {
     Write-Host 'Building the agent from the repository...' -ForegroundColor Cyan
     Push-Location $repo
     try {
-        foreach ($pkg in @('sentinel-core', 'sentinel-agent')) {
+        foreach ($pkg in @('sentinel-core', 'sentinel-detect', 'sentinel-agent')) {
             & $uv build --package $pkg --wheel --out-dir $work
             if ($LASTEXITCODE -ne 0) { throw "uv build $pkg failed" }
         }
@@ -68,7 +72,7 @@ try {
     }
 
     Write-Host 'Creating the protected environment...' -ForegroundColor Cyan
-    $venv = Join-Path $staging 'agent'
+    $venv = Join-Path $target 'agent'
     & $uv venv $venv --python 3.12 --managed-python
     if ($LASTEXITCODE -ne 0) { throw 'uv venv failed' }
     $python = Join-Path $venv 'Scripts\python.exe'
@@ -76,28 +80,42 @@ try {
     & $uv pip install --python $python -r $requirements @wheels
     if ($LASTEXITCODE -ne 0) { throw 'installing the agent into the protected environment failed' }
 
+    Remove-Item -Recurse -Force $env:UV_CACHE_DIR
+
+    # Prove the installed copy starts before anything is pointed at it.
+    & $python -I -c "import sentinel_agent, sentinel_core, sentinel_detect"
+    if ($LASTEXITCODE -ne 0) { throw 'the protected agent was installed but does not start; nothing was changed' }
+
     # -I: isolated mode. Ignores PYTHONPATH and other PYTHON* variables and the user site-packages folder.
     $launcher = @'
 $ErrorActionPreference = 'Stop'
-$python = Join-Path $PSScriptRoot 'agent\Scripts\python.exe'
+$python = Join-Path $PSScriptRoot '__RELEASE__\agent\Scripts\python.exe'
 Write-Host 'Running elevated scan jobs from the protected Sentinel agent (read-only). This window closes when done.' -ForegroundColor Cyan
 & $python -I -m sentinel_agent run --elevated --idle-exit 30
-Start-Sleep -Seconds 3
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "The protected agent stopped with an error (exit code $LASTEXITCODE). Read the message above." -ForegroundColor Yellow
+    Write-Host 'If Sentinel was updated, run scripts\install-elevated-agent.ps1 again as administrator.'
+    Read-Host 'Press Enter to close this window'
+} else {
+    Start-Sleep -Seconds 3
+}
 '@
-    Set-Content -Path (Join-Path $staging 'elevated-run.ps1') -Value $launcher -Encoding UTF8
-
-    Remove-Item -Recurse -Force $env:UV_CACHE_DIR
-
-    # Swap the new copy in only after everything succeeded.
-    foreach ($name in @('agent', 'python', 'elevated-run.ps1')) {
-        $old = Join-Path $dest $name
-        if (Test-Path $old) { Remove-Item -Recurse -Force $old }
-        Move-Item -Path (Join-Path $staging $name) -Destination $old
-    }
-    Remove-Item -Recurse -Force $staging
+    $launcher = $launcher.Replace('__RELEASE__', $release)
+    $launcherNew = Join-Path $dest 'elevated-run.ps1.new'
+    Set-Content -Path $launcherNew -Value $launcher -Encoding UTF8
+    Move-Item -Path $launcherNew -Destination (Join-Path $dest 'elevated-run.ps1') -Force
+} catch {
+    # A failed install leaves the previous working copy and its launcher untouched.
+    if (Test-Path $target) { Remove-Item -Recurse -Force $target -ErrorAction SilentlyContinue }
+    throw
 } finally {
     Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
 }
+
+# Remove earlier installs, including the layout used before releases had their own folder.
+Get-ChildItem -Path $dest -Directory |
+    Where-Object { ($_.Name -like 'release-*' -and $_.Name -ne $release) -or $_.Name -in @('agent', 'python', 'staging') } |
+    ForEach-Object { Remove-Item -Recurse -Force $_.FullName -ErrorAction SilentlyContinue }
 
 # Program Files grants standard users read and execute only; confirm nothing loosened it.
 $acl = Get-Acl $dest
