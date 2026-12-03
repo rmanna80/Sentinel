@@ -3,7 +3,7 @@ name = "sentinel-core"
 version = "0.1.0"
 description = "Shared contract between the Sentinel agent and server"
 requires-python = ">=3.12"
-dependencies = ["pydantic>=2.7"]
+dependencies = ["pydantic>=2.14.4"]
 
 [build-system]
 requires = ["hatchling"]
