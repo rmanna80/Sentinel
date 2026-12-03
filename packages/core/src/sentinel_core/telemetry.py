@@ -159,3 +159,29 @@ def redact_detection(detection: Detection) -> Detection:
         "summary": redact_text(detection.summary)[0], "explanation": redact_text(detection.explanation)[0],
         "events": events, "process_tree": tree,
     })
+
+
+class SensorStatus(BaseModel):
+    """What the Sentinel X sensor on a device says about itself, sent with each telemetry cycle.
+
+    A detection engine that has silently stopped looks exactly like a quiet machine. This is how the server
+    tells the two apart: when the sensor last ran, whether it could read telemetry, how far behind it is, and
+    whether anything is waiting to be delivered.
+    """
+
+    collector: str = Field(max_length=32)  # "sysmon" or "auditd"
+    cycle_at: datetime  # when this cycle ran, by the device's clock
+    ok: bool  # telemetry was read this cycle
+    error: str | None = Field(default=None, max_length=300)  # why it was not, in plain words
+    events: int = Field(default=0, ge=0)  # events read this cycle
+    newest_event_at: datetime | None = None  # the newest event ever read; with cycle_at this shows lag
+    waiting: int = Field(default=0, ge=0)  # detections not yet accepted by the server
+    rules: int = Field(default=0, ge=0)
+    rule_errors: int = Field(default=0, ge=0)  # events on which a rule failed since the agent started
+    dropped_future_events: int = Field(default=0, ge=0)
+    baseline_ready: bool | None = None  # None when the optional baseline is off
+
+    @field_validator("cycle_at", "newest_event_at")
+    @classmethod
+    def _aware(cls, value: datetime | None) -> datetime | None:
+        return _as_utc(value) if value is not None else None

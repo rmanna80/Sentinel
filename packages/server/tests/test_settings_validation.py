@@ -46,7 +46,9 @@ def test_partial_updates_keep_the_other_fields(browser):
     r = browser.put("/api/settings/notifications", json={"min_severity": "medium", "timezone": "Europe/Rome"})
     assert r.status_code == 200 and r.json()["quiet_start"] == "22:00"
     r = browser.put("/api/settings/retention", json={"log_event_days": 30})
-    assert r.status_code == 200 and r.json() == {"log_event_days": 30, "metric_days": 90}
+    assert r.status_code == 200 and r.json() == {
+        "log_event_days": 30, "metric_days": 90, "outbound_request_days": 180, "read_notification_days": 180,
+        "dismissed_detection_days": 365}
 
 
 def test_unknown_group_and_unknown_field_are_refused(browser):

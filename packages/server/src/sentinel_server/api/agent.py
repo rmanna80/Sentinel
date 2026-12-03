@@ -20,7 +20,8 @@ from sentinel_core.models import (
     ScanPlan,
     ScanType,
 )
-from sentinel_core.telemetry import Detection, redact_detection
+from sentinel_core.redaction import redact_text
+from sentinel_core.telemetry import Detection, SensorStatus, redact_detection
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
@@ -246,6 +247,20 @@ def ingest_detections(body: list[Detection], device: Device = Depends(current_de
     if stored:
         audit.record(db, f"device:{device.id}", "behavior.detections_ingested", "device", device.id,
                      {"received": len(body), "new_or_updated": stored})
+    db.commit()
+    return Response(status_code=204)
+
+
+@router.post("/sensor", status_code=204)
+def sensor_status(body: SensorStatus, device: Device = Depends(current_device),
+                  db: Session = Depends(get_db)) -> Response:
+    """The Sentinel X sensor's report about itself. Stored as the device's latest; never trusted as evidence."""
+    status_ = body.model_dump(mode="json")
+    if status_.get("error"):
+        status_["error"] = redact_text(status_["error"])[0]
+    device.sensor_status = status_
+    device.sensor_status_at = now()
+    device.last_seen_at = device.sensor_status_at
     db.commit()
     return Response(status_code=204)
 

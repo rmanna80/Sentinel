@@ -18,6 +18,7 @@ import { BehaviorSummaryTiles } from "./BehaviorSummaryTiles";
 import { DetectionCard, StatusTag, TechniqueChips } from "./DetectionCard";
 import { EventList } from "./EventList";
 import { ProcessTree } from "./ProcessTree";
+import { SensorHealth } from "./SensorHealth";
 
 const STATUS_FILTERS = [
   { value: "open", label: "Open (new + acknowledged)" },
@@ -81,6 +82,8 @@ export function BehaviorPage() {
         ) : (
           <BehaviorSummaryTiles summary={summary.data} />
         )}
+
+        <SensorHealth />
 
         <Panel padded={false}>
           <div className={classes.filters} role="search" aria-label="Filter detections">

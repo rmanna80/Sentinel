@@ -59,6 +59,8 @@ def test_undelivered_detections_and_ancestry_survive_a_restart(tmp_path):
 
     # a process that started before the restart still has its ancestry afterwards
     assert [n.image_name for n in second.tree.ancestry("P")] == ["powershell.exe", "winword.exe"]
+    restored_cmd = second.tree.get("P").command_line  # kept, with the secret removed (it was once lost entirely)
+    assert restored_cmd is not None and restored_cmd.startswith("powershell -enc AAA") and "Hunter2xyz" not in restored_cmd
     # and what was already reported is not reported a second time when the same events are seen again
     assert correlate(Once(b.events), second) == 0
 

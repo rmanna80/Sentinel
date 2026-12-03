@@ -25,6 +25,10 @@ export interface NotificationSettings {
 export interface RetentionSettings {
   log_event_days: number;
   metric_days: number;
+  /** 0 keeps the rows forever. */
+  outbound_request_days: number;
+  read_notification_days: number;
+  dismissed_detection_days: number;
 }
 
 export interface IntegrationToggle {

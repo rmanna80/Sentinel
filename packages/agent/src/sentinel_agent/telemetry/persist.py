@@ -42,7 +42,7 @@ def save(path: Path, engine: Engine, audit_state: AuditState | None = None) -> N
     state = engine.snapshot()
     for row in state["tree"]:
         if row.get("c"):
-            row["c"] = redact_text(row["c"])
+            row["c"] = redact_text(row["c"])[0]
     body: dict[str, Any] = {
         "format": FORMAT,
         "engine": state,

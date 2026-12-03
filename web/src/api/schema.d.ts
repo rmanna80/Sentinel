@@ -233,6 +233,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/agent/sensor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sensor Status
+         * @description The Sentinel X sensor's report about itself. Stored as the device's latest; never trusted as evidence.
+         */
+        post: operations["sensor_status_api_agent_sensor_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/agent/metrics": {
         parameters: {
             query?: never;
@@ -1848,6 +1868,23 @@ export interface paths {
         };
         /** Behavior Summary */
         get: operations["behavior_summary_api_behavior_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/behavior/sensors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Sensors */
+        get: operations["list_sensors_api_behavior_sensors_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5050,6 +5087,86 @@ export interface components {
             /** Backend */
             backend: string;
         };
+        /** SensorOut */
+        SensorOut: {
+            /** Device Id */
+            device_id: number;
+            /** Device */
+            device: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "off" | "ok" | "waiting" | "behind" | "error" | "silent";
+            /** Explanation */
+            explanation: string;
+            /** Reported At */
+            reported_at: string | null;
+            /** Collector */
+            collector?: string | null;
+            /** Events Last Cycle */
+            events_last_cycle?: number | null;
+            /** Newest Event At */
+            newest_event_at?: string | null;
+            /** Waiting */
+            waiting?: number | null;
+            /** Rule Errors */
+            rule_errors?: number | null;
+            /** Dropped Future Events */
+            dropped_future_events?: number | null;
+            /** Baseline Ready */
+            baseline_ready?: boolean | null;
+        };
+        /**
+         * SensorStatus
+         * @description What the Sentinel X sensor on a device says about itself, sent with each telemetry cycle.
+         *
+         *     A detection engine that has silently stopped looks exactly like a quiet machine. This is how the server
+         *     tells the two apart: when the sensor last ran, whether it could read telemetry, how far behind it is, and
+         *     whether anything is waiting to be delivered.
+         */
+        SensorStatus: {
+            /** Collector */
+            collector: string;
+            /**
+             * Cycle At
+             * Format: date-time
+             */
+            cycle_at: string;
+            /** Ok */
+            ok: boolean;
+            /** Error */
+            error?: string | null;
+            /**
+             * Events
+             * @default 0
+             */
+            events: number;
+            /** Newest Event At */
+            newest_event_at?: string | null;
+            /**
+             * Waiting
+             * @default 0
+             */
+            waiting: number;
+            /**
+             * Rules
+             * @default 0
+             */
+            rules: number;
+            /**
+             * Rule Errors
+             * @default 0
+             */
+            rule_errors: number;
+            /**
+             * Dropped Future Events
+             * @default 0
+             */
+            dropped_future_events: number;
+            /** Baseline Ready */
+            baseline_ready?: boolean | null;
+        };
         /** SetupRequest */
         SetupRequest: {
             /** Setup Token */
@@ -5825,6 +5942,37 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["Detection"][];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sensor_status_api_agent_sensor_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SensorStatus"];
             };
         };
         responses: {
@@ -9340,6 +9488,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BehaviorSummary"];
+                };
+            };
+        };
+    };
+    list_sensors_api_behavior_sensors_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SensorOut"][];
                 };
             };
         };

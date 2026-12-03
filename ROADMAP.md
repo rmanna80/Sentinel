@@ -130,24 +130,41 @@ The assistant will not get a tool that runs or changes anything.
 | Container image scanning | Open: needs a decision on shelling out to an existing scanner (Trivy, Grype) through the allowlist against building one |
 | Static analysis and infrastructure-as-code checks in project folders | Open |
 
-## Phase 7 — command (more than one device)
+## Phase 7 — Sentinel Command (more than one device)
 
-Not started; the port stays on loopback until all of this exists and is tested: a private certificate
-authority, per-device certificates and revocation, mutual TLS, roles, an administrator-only agent
-configuration, ingestion that batches writes (DA-09), retention for every growing table (DA-10), pagination
-on every list (SA-13).
+The server stays on this computer until the whole trust model exists and is tested. The design, the decisions
+it needs from you, and the order of work are in [docs/design/multi-device.md](docs/design/multi-device.md).
 
-## Phase 8 — response
+| Item | State |
+| --- | --- |
+| Housekeeping for tables that grew without limit: outbound request log, read notifications, dismissed detections, expired sessions, spent enrolment codes (DA-10 in part) | Done, configurable, 0 keeps forever |
+| Retention for evidence and old scan detail (the largest tables) | Open: findings must first record which evidence they still depend on |
+| Roles and a second user | Open: step 1 of the design |
+| Per-client sign-in throttle (SA-11); caps on every list (SA-13); batched ingest writes (DA-09) | Open |
+| Private certificate authority, per-device certificates, renewal, revocation, mutual TLS listener | Open: steps 3 and 4; **needs your decision on whose devices and where the server runs** |
+| Administrator-only agent configuration (AG-06 remainder) | Open: needs Windows |
+| PostgreSQL as an option; tenant isolation | Open; tenants only if the answer to "whose devices" requires them |
 
-Not started. Design constraints already fixed: actions are a separate named table (not the read-only command
-table), each needs a person's approval in the dashboard, each records what it changed and how to undo it, and
-none is destructive. First candidates: ending a process the user selects, disabling a scheduled task or
-startup entry Sentinel flagged, blocking an address in the host firewall.
+## Phase 8 — Sentinel Response
+
+Not built. Sentinel still cannot change anything on a device. The proposal, with the first candidate actions
+and why none is implemented yet, is in [docs/design/response.md](docs/design/response.md). It **needs your
+decision** on whether any action may ever run without a person approving it (the design assumes not), and a
+Windows machine to develop and test each action and its undo.
+
+Existing and unchanged: remediation text and tasks on findings, and verification by the next scan.
 
 ## Phase 9 — product
 
-Open: first-run guidance when no agent is enrolled, collector health on the dashboard, accessibility pass,
-export and deletion of all stored data, upgrade notes.
+| Item | State |
+| --- | --- |
+| Sensor health: each device's Sentinel X sensor reports when it ran, whether it could read telemetry, how far behind it is and what is waiting; the Behaviour page shows one state and one sentence per device (also closes D-20's "silent lag") | Done |
+| The score lists what it does not cover; the device list and SBOM export say what they cannot tell you | Done |
+| First-run guidance when no agent is enrolled or no scan has run | Open |
+| Accessibility pass against WCAG 2.2 AA with a screen reader | Open: components use labelled controls and text alternatives, but no audit has been run |
+| Export and deletion of everything stored about a device | Open |
+| Windows installer and signed updates | Open: needs a code-signing certificate |
+| Desktop wrapper; mobile companion | Not planned until the multi-device work exists: there is nothing remote to connect to |
 
 ## Phase 10 — release validation
 

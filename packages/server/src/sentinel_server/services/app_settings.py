@@ -45,7 +45,9 @@ DEFAULTS: dict[str, Any] = {
     # Networks you own, so an uploaded Wi-Fi survey can flag an evil-twin AP imitating your SSID,
     # or an open/WEP network that is actually yours. Everything else is left classified "unknown".
     "field_data": {"own_ssids": [], "own_bssids": []},
-    "retention": {"log_event_days": 90, "metric_days": 90},
+    # 0 means keep forever. The audit log, scans and findings are never pruned.
+    "retention": {"log_event_days": 90, "metric_days": 90, "outbound_request_days": 180,
+                  "read_notification_days": 180, "dismissed_detection_days": 365},
 }
 
 
@@ -163,6 +165,9 @@ class FieldDataSettings(_Strict):
 class RetentionSettings(_Strict):
     log_event_days: Annotated[StrictInt, Field(ge=1, le=3650)]
     metric_days: Annotated[StrictInt, Field(ge=1, le=3650)]
+    outbound_request_days: Annotated[StrictInt, Field(ge=0, le=3650)]
+    read_notification_days: Annotated[StrictInt, Field(ge=0, le=3650)]
+    dismissed_detection_days: Annotated[StrictInt, Field(ge=0, le=3650)]
 
 
 SCHEMAS: dict[str, type[BaseModel]] = {

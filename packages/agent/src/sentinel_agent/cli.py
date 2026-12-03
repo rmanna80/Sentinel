@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -329,6 +330,7 @@ def _telemetry_step(client: Any, engine: Any, host: HostInfo, config: AgentConfi
         correlate(collector, engine)
     except CollectorError as exc:
         log.warning("telemetry skipped this cycle: %s", exc)
+        _report_sensor(client, engine, host, error=str(exc))
         return
     # The events are accounted for: what they produced is in the outbox. Save that before moving the cursor,
     # so that a crash between the two re-reads events (harmless) instead of losing detections.
@@ -345,6 +347,28 @@ def _telemetry_step(client: Any, engine: Any, host: HostInfo, config: AgentConfi
         log.info("shipped %d behavioural detection(s)", len(detections))
         if memory is not None:
             memory.save(engine, audit_state)
+    _report_sensor(client, engine, host)
+
+
+def _report_sensor(client: Any, engine: Any, host: HostInfo | None, error: str | None = None) -> None:
+    """Tell the server how the sensor is doing. Best effort: a failed report must never disturb detection."""
+    from sentinel_core.models import Platform
+    from sentinel_core.telemetry import SensorStatus
+
+    from .telemetry.pump import cycle_stats, outbox
+
+    try:
+        stats = cycle_stats(engine)
+        baseline = next((r.baseline.ready for r in engine.rules if hasattr(r, "baseline")), None)
+        windows = host is not None and host.os_family is Platform.WINDOWS
+        client.send_sensor_status(SensorStatus(
+            collector="sysmon" if windows else "auditd", cycle_at=datetime.now(UTC), ok=error is None,
+            error=(error or None) and error[:300], events=0 if error else int(stats.get("events") or 0),
+            newest_event_at=stats.get("newest"), waiting=len(outbox(engine)), rules=len(engine.rules),
+            rule_errors=sum(engine.rule_errors.values()), dropped_future_events=engine.dropped_future_events,
+            baseline_ready=baseline))
+    except Exception as exc:
+        log.debug("sensor status not sent: %s", type(exc).__name__)
 
 
 SERVER_WAIT_SECONDS = 120  # at sign-in the agent can start before the server has finished starting

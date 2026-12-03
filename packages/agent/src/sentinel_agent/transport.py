@@ -22,7 +22,7 @@ from sentinel_core.models import (
     ScanPlan,
     ScanStatus,
 )
-from sentinel_core.telemetry import Detection
+from sentinel_core.telemetry import Detection, SensorStatus
 
 from . import __version__
 
@@ -89,6 +89,9 @@ class ServerClient:
 
     def send_metrics(self, samples: list[MetricSample]) -> None:
         self._request("POST", "/api/agent/metrics", json=[s.model_dump(mode="json") for s in samples], retries=1)
+
+    def send_sensor_status(self, status: SensorStatus) -> None:
+        self._request("POST", "/api/agent/sensor", json=status.model_dump(mode="json"), retries=1).raise_for_status()
 
     def send_detections(self, detections: list[Detection]) -> None:
         """Post detections in batches the server accepts. Raises if any batch is not confirmed.

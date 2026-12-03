@@ -57,7 +57,7 @@ tests were written to fail on the old code.
 | D-17 | Built-in rules miss trivial variations. | Yes | **Fixed in part.** Covered now: renamed interpreters (by embedded original name), Office starting rundll32/regsvr32/msbuild/wmic, capitalised direction, download piped to `/bin/sh` or Python, process substitution, `--flush`, `setenforce Permissive`, `service X stop`, `pkill`. Still open: 8.3 short names, quoted or Unicode-dash flags, proxy egress in the chain rule, LSASS variants. |
 | D-18 | Built-in rules fire on some ordinary activity. | Yes | **Fixed in part.** Fixed: look-alike registry keys, shell strings that only mention a command, similar unit names, editor swap files. Still open: per-user installers writing Run keys, the Windows LOLBin and LSASS cases, Defender values of unknown type. |
 | D-19 | The Sigma importer accepts some rules that can never match. | Yes | **Open.** |
-| D-20 | Collector throughput ceiling and silent lag. | Arithmetic verified; effect hypothetical | **Open.** Needs measuring on Windows. |
+| D-20 | Collector throughput ceiling and silent lag. | Arithmetic verified; effect hypothetical | **Fixed in part.** Lag is no longer silent: the sensor reports how old the newest event it has read is, and the dashboard shows "behind". The ceiling itself still needs measuring on Windows. |
 | D-21 | The lab's latency and throughput figures do not measure what the documentation says. | Yes | **Fixed.** The lab labels recorded time as such, counts alerts (not only scenarios) on benign cases, and adds a replay of the corpus against a full process tree. |
 | DA-03 | Score showed 100 and "complete" when no software had been checked for vulnerabilities. | Yes | **Fixed.** The score now carries a stated limit. Test: `test_score_caveats.py`. |
 | DA-04 | Score kept using a scan of any age and skipped failed scans. | Yes | **Fixed.** No score is shown when the basis scan is over 30 days old; newer failed scans are reported. |
@@ -66,7 +66,7 @@ tests were written to fail on the old code.
 | DA-07 | The assistant has no context budget or overall deadline. | Constants verified; effect hypothetical | **Fixed.** History and tool output are sized to the window, tools are withdrawn when the budget is spent, the rules are sent again last, and a question has a five-minute limit. Not yet observed against a real model. |
 | DA-08 | Posture loads every open finding as an object, several times per request. | Yes | **Open.** |
 | DA-09 | Ingest runs two statements per item in one write transaction. | Yes | **Open.** |
-| DA-10 | Only two tables are ever pruned. | Yes (reading) | **Open.** |
+| DA-10 | Only two tables are ever pruned. | Yes (reading) | **Fixed in part.** Outbound request log, read notifications, dismissed detections, expired sessions and spent enrolment codes are now pruned. Evidence and old scan detail are still kept without limit. Test: `test_housekeeping.py`. |
 | DA-11 | The repair migration covers missing tables only and is not atomic. | Mechanism yes; exposure hypothetical | **Open.** |
 
 ## P3

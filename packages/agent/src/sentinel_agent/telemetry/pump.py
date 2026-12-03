@@ -14,7 +14,7 @@ sending one twice is harmless.
 from __future__ import annotations
 
 import logging
-from typing import Protocol
+from typing import Any, Protocol
 from weakref import WeakKeyDictionary
 
 from sentinel_core.telemetry import Detection, redact_detection
@@ -37,6 +37,14 @@ def outbox(engine: Engine) -> list[Detection]:
     return _outboxes.setdefault(engine, [])
 
 
+_stats: WeakKeyDictionary[Engine, dict[str, Any]] = WeakKeyDictionary()
+
+
+def cycle_stats(engine: Engine) -> dict[str, Any]:
+    """Numbers about the engine's last collection cycle, for the sensor's health report."""
+    return _stats.setdefault(engine, {"events": 0, "newest": None})
+
+
 def correlate(collector: Collector, engine: Engine) -> int:
     """Read the events available now and feed them to the engine. New detections go to the outbox.
 
@@ -46,6 +54,11 @@ def correlate(collector: Collector, engine: Engine) -> int:
     """
     waiting = outbox(engine)
     events = collector.collect()
+    stats = cycle_stats(engine)
+    stats["events"] = len(events)
+    if events:
+        newest = max(e.ts for e in events)
+        stats["newest"] = max(newest, stats["newest"]) if stats.get("newest") else newest
     # Secrets are removed before a detection leaves the engine's hands: command lines are where they hide.
     fresh = [redact_detection(d) for d in engine.feed_stream(events)]
     waiting.extend(fresh)

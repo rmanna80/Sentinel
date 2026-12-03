@@ -134,6 +134,7 @@ export type DetectionDetail = S["DetectionDetail"];
 export type DetectionPage = S["DetectionPage"];
 export type DetectionStatusUpdate = S["StatusUpdate"];
 export type BehaviorSummary = S["BehaviorSummary"];
+export type SensorOut = S["SensorOut"];
 export type RuleCount = S["RuleCount"];
 
 // Field data (passive Wi-Fi/RF/host surveys)

@@ -7,18 +7,19 @@ here runs anything: a detection's ``events`` and ``process_tree`` are stored evi
 
 from __future__ import annotations
 
-from datetime import datetime
-from typing import Any
+from datetime import datetime, timedelta
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field
+from sentinel_core.telemetry import SensorStatus
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from .. import audit
 from ..db import get_db
 from ..deps import AuthContext, current_auth
-from ..models import BehaviorDetection
+from ..models import BehaviorDetection, Device, now
 
 router = APIRouter(prefix="/api/behavior", tags=["behavior"])
 
@@ -160,3 +161,73 @@ def behavior_summary(auth: AuthContext = Depends(current_auth), db: Session = De
         note="Behavioural detections correlated from OS telemetry on your devices. These are conclusions with "
              "evidence, not raw events; investigate before acting. Nothing is remediated automatically.",
     )
+
+
+# --------------------------------------------------------------------------- sensor health
+
+SENSOR_STALE_AFTER = timedelta(minutes=10)  # several missed cycles: the agent is stopped, asleep or cut off
+SENSOR_LAG_WARN = timedelta(minutes=5)
+
+
+class SensorOut(BaseModel):
+    device_id: int
+    device: str
+    state: Literal["off", "ok", "waiting", "behind", "error", "silent"]
+    explanation: str
+    reported_at: datetime | None
+    collector: str | None = None
+    events_last_cycle: int | None = None
+    newest_event_at: datetime | None = None
+    waiting: int | None = None
+    rule_errors: int | None = None
+    dropped_future_events: int | None = None
+    baseline_ready: bool | None = None
+
+
+def sensor_view(device: Device, at: datetime) -> SensorOut:
+    """Turn a device's last self-report into one state and a sentence a person can act on."""
+    raw, received = device.sensor_status, device.sensor_status_at
+    if not isinstance(raw, dict) or received is None:
+        return SensorOut(device_id=device.id, device=device.name, state="off", reported_at=None,
+                         explanation="Sentinel X has not reported from this device. It is off until you run the agent "
+                                     "with telemetry switched on.")
+    try:
+        status_ = SensorStatus.model_validate(raw)
+    except ValueError:
+        return SensorOut(device_id=device.id, device=device.name, state="error", reported_at=received,
+                         explanation="The last report from this device could not be read.")
+    common = {"device_id": device.id, "device": device.name, "reported_at": received, "collector": status_.collector,
+              "events_last_cycle": status_.events, "newest_event_at": status_.newest_event_at,
+              "waiting": status_.waiting, "rule_errors": status_.rule_errors,
+              "dropped_future_events": status_.dropped_future_events, "baseline_ready": status_.baseline_ready}
+    if at - received > SENSOR_STALE_AFTER:
+        minutes = int((at - received).total_seconds() // 60)
+        return SensorOut(state="silent", explanation=(
+            f"No report for {minutes} minutes. The agent is stopped, the computer is asleep or off, or it cannot "
+            "reach the server. Nothing on this device is being watched until it reports again."), **common)
+    if not status_.ok:
+        return SensorOut(state="error", explanation=(
+            f"The sensor is running but could not read telemetry: {status_.error or 'no reason given'}"), **common)
+    if status_.newest_event_at is not None and status_.cycle_at - status_.newest_event_at > SENSOR_LAG_WARN \
+            and status_.events > 0:
+        behind = int((status_.cycle_at - status_.newest_event_at).total_seconds() // 60)
+        return SensorOut(state="behind", explanation=(
+            f"The sensor is reading events from {behind} minutes ago: it is working through a backlog, so a "
+            "detection would arrive that much later."), **common)
+    if status_.waiting:
+        return SensorOut(state="waiting", explanation=(
+            f"{status_.waiting} detection(s) are held on the device and will be sent again shortly."), **common)
+    notes = []
+    if status_.rule_errors:
+        notes.append(f"{status_.rule_errors} event(s) made a rule fail and were skipped by that rule")
+    if status_.dropped_future_events:
+        notes.append(f"{status_.dropped_future_events} event(s) with a future timestamp were ignored")
+    return SensorOut(state="ok", explanation="Reading telemetry and reporting normally."
+                     + (" Note: " + "; ".join(notes) + "." if notes else ""), **common)
+
+
+@router.get("/sensors", response_model=list[SensorOut])
+def list_sensors(auth: AuthContext = Depends(current_auth), db: Session = Depends(get_db)) -> list[SensorOut]:
+    devices = db.execute(select(Device).where(Device.is_active.is_(True)).order_by(Device.name, Device.id)).scalars()
+    at = now()
+    return [sensor_view(d, at) for d in devices]

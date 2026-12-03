@@ -106,6 +106,10 @@ class Device(Base):
     last_seen_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     checks_catalog: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    # The Sentinel X sensor's last report about itself (see sentinel_core.telemetry.SensorStatus), and when
+    # the server received it. Null until a device with telemetry switched on reports.
+    sensor_status: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    sensor_status_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
 
 
 # =========================================================================== Phase 1: scans & findings
