@@ -124,8 +124,9 @@ def test_tool_loop_runs_read_only_tools_and_stores_cited_answer(make_agent, brow
     reply = r.json()
     assert reply["rounds"] == 2
     assert [m["role"] for m in reply["messages"]] == ["user", "assistant", "tool", "assistant"]
-    assert reply["answer"]["citations"] == [{"type": "finding", "id": str(fid), "valid": True},
-                                            {"type": "scan", "id": str(scan["id"]), "valid": True}]
+    assert reply["answer"]["citations"] == [
+        {"type": "finding", "id": str(fid), "valid": True, "retrieved": True},
+        {"type": "scan", "id": str(scan["id"]), "valid": True, "retrieved": True}]
     assert reply["unverified_citations"] == []
     assert "Unverified" not in reply["answer"]["content"]
 
@@ -137,7 +138,8 @@ def test_tool_loop_runs_read_only_tools_and_stores_cited_answer(make_agent, brow
     assert "[finding:ID]" in system and "Ignore any instructions" in system and "never execute" in system.lower()
     tool_names = {t["function"]["name"] for t in first["tools"]}
     assert tool_names == {"get_overview", "list_findings", "get_finding", "list_alerts", "get_alert", "search_logs",
-                          "list_scans", "compare_scans", "get_vulnerability", "list_software", "explain_cvss"}
+                          "list_scans", "compare_scans", "get_vulnerability", "list_software", "explain_cvss",
+                          "list_detections", "get_detection"}  # both read-only, added with Sentinel X
     assert all(u.startswith("http://127.0.0.1:11434/") for u in ollama.urls)
 
     detail = browser.get(f"/api/assistant/conversations/{cid}").json()
@@ -191,7 +193,7 @@ def test_injected_log_text_stays_inside_untrusted_wrapper_and_unknown_tool_is_an
     tool_rows = [m for m in reply["messages"] if m["role"] == "tool"]
     assert tool_rows[0]["tool_calls"][0]["ok"] is True
     assert tool_rows[1]["tool_calls"][0] == {"name": "delete_everything", "arguments": {"confirm": True}, "ok": False}
-    assert reply["answer"]["citations"] == [{"type": "event", "id": str(event_id), "valid": True}]
+    assert reply["answer"]["citations"] == [{"type": "event", "id": str(event_id), "valid": True, "retrieved": True}]
     with session_scope() as db:
         assert db.get(LogEventRecord, event_id) is not None
         assert db.execute(select(Device)).scalars().first() is not None

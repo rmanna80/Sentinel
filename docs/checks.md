@@ -15,6 +15,7 @@ Generated from the agent's registry by `scripts/gen_checks_doc.py`. Every check 
 | `net.dns_config` — DNS servers are configured | Linux, Windows | No | The DNS server addresses configured per network adapter (Windows) or in /etc/resolv.conf (Linux) |
 | `net.interfaces` — Network interfaces | Linux, Windows | No | Name, up/down state, speed, MTU and addresses of each network interface |
 | `net.listening` — No risky services are listening for network connections | Linux, Windows | No | Local addresses, ports, process ids and process names of listening TCP and UDP sockets |
+| `net.neighbors` — Devices seen on the local network | Linux, Windows | No | The IP and hardware (MAC) addresses of devices this computer has recently communicated with on its own network, read from the operating system's neighbour table. Nothing is sent. |
 | `net.unusual_outbound` — No unusual outbound connections | Linux, Windows | No | Local and remote addresses, ports and process names of established TCP connections |
 | `proc.suspicious_locations` — No programs are running from temporary or download folders | Linux, Windows | No | Process ids, names, program paths and owning user of running processes |
 | `win.accounts` — Local accounts and administrators | Windows | No | Names, SIDs and enabled/password-required flags of local user accounts with their last password change and last sign-in times, the members of the local Administrators group, and which account runs the agent |
@@ -65,4 +66,4 @@ Generated from the agent's registry by `scripts/gen_checks_doc.py`. Every check 
 | --- | --- | --- | --- |
 | `malware.clamav` — ClamAV scan of your chosen folders | Linux, Windows | No | For the folders you configured on the agent: the paths of files that match a ClamAV malware signature and the signature name (file contents are scanned locally and never uploaded) |
 
-Total: 38 checks.
+Total: 39 checks.

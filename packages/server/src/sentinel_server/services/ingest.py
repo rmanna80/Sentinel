@@ -6,6 +6,7 @@ import hashlib
 import json
 import logging
 from datetime import timedelta
+from typing import Any, cast
 
 from sentinel_core.models import (
     COMPLETED_CHECK_STATUSES,
@@ -19,7 +20,7 @@ from sentinel_core.models import (
     Severity,
 )
 from sentinel_core.redaction import redact
-from sqlalchemy import select
+from sqlalchemy import CursorResult, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
@@ -50,6 +51,8 @@ MAX_FINDINGS_PER_RESULT = 2000
 MAX_EVIDENCE_PER_RESULT = 100
 MAX_EVENTS_PER_RESULT = 5000
 MAX_SOFTWARE_PER_RESULT = 20000
+MAX_NEIGHBORS_PER_RESULT = 2000
+MAX_NETWORK_DEVICES_PER_OBSERVER = 5000  # a flood of invented addresses must not fill the database
 MAX_METRICS_PER_RESULT = 200
 MAX_EVENT_DATA_BYTES = 16 * 1024
 TERMINAL_STATUSES = frozenset({ScanStatus.COMPLETED, ScanStatus.PARTIAL, ScanStatus.FAILED, ScanStatus.CANCELLED})
@@ -156,7 +159,7 @@ def _store_events(db: Session, device: Device, scan: Scan, result: CheckRunResul
             )
             .on_conflict_do_nothing(index_elements=["device_id", "source", "record_id"])
         )
-        res = db.execute(stmt)
+        res = cast("CursorResult[Any]", db.execute(stmt))  # an INSERT always returns a cursor result
         if res.rowcount:
             rec = db.execute(
                 select(LogEventRecord).where(LogEventRecord.device_id == device.id,
@@ -216,7 +219,7 @@ def _check_limits(result: CheckRunResult) -> None:
     for name, items, limit in (
         ("findings", out.findings, MAX_FINDINGS_PER_RESULT), ("evidence items", out.evidence, MAX_EVIDENCE_PER_RESULT),
         ("events", out.events, MAX_EVENTS_PER_RESULT), ("software items", out.software, MAX_SOFTWARE_PER_RESULT),
-        ("metrics", out.metrics, MAX_METRICS_PER_RESULT),
+        ("metrics", out.metrics, MAX_METRICS_PER_RESULT), ("neighbours", out.neighbors, MAX_NEIGHBORS_PER_RESULT),
     ):
         if len(items) > limit:
             raise IngestError(f"result for {result.check_id} has {len(items)} {name}; the limit is {limit}")
@@ -256,6 +259,10 @@ def record_result(db: Session, scan: Scan, device: Device, result: CheckRunResul
             _store_software(db, device, scan, result)
             hooks.fire("software_ingested", db, device, scan, run)
         _store_metrics(db, device, result.output.metrics)
+        if result.check_id == "net.neighbors":
+            from .network_devices import record_neighbors
+
+            record_neighbors(db, device, result.output.neighbors, limit=MAX_NETWORK_DEVICES_PER_OBSERVER)
     elif result.output is not None:
         # Evidence from a check that did not complete is still worth keeping; findings are not applied.
         _store_evidence(db, run, result)

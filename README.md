@@ -14,14 +14,14 @@ A local-first security assistant for your own machines. Sentinel runs read-only 
 | Logs and detection | Windows Security, System and Defender logs; Linux SSH and sudo. Rules for brute force, brute force followed by success, log clearing, admin-group changes, new accounts, suspicious services, Defender detections, protection turned off, lockouts. Related alerts grouped into incidents |
 | Vulnerabilities | Software inventory; version-aware matching through OSV (Linux packages, Python and npm projects), Microsoft's update guide (Windows itself), NVD for a curated set of common Windows apps; CISA KEV and EPSS for prioritisation |
 | Email exposure | Have I Been Pwned breach checks for addresses you own; Pwned Passwords checks hashed in your browser |
-| Network | Scope list you control, previewed TCP-connect scans with Nmap, TLS certificate and HTTP security-header checks |
+| Network | Scope list you control, previewed TCP-connect scans with Nmap, TLS certificate and HTTP security-header checks. A list of devices each computer has seen on its own network, read passively from the operating system, with a notice when a new one appears |
 | Malware | ClamAV signature scans of folders you choose. Sentinel never deletes or quarantines anything |
 | Assistant | Local AI (Ollama) that answers from Sentinel's stored data with citations, through read-only tools; deterministic scan summaries and explanations that work without any AI |
 | Secret scanning | Finds committed secrets and risky config (API keys, private keys, `.env` files, debug mode on) in your own project folders |
 | Advisories | A threat-intelligence feed from Hacker News, matched to your inventory and open findings; informational only, it never changes a check ([docs/field-data.md](docs/field-data.md)) |
 | Field Data | Upload passive Wi-Fi surveys from your own adapter; flags evil-twin APs imitating your SSID and your own open/WEP networks ([docs/field-data.md](docs/field-data.md)) |
 | Reports | PDF, CSV and JSON with executive summary, technical findings, evidence, remediation and limitations |
-| Operations | Scheduled scans, notifications with quiet hours and optional email digests, tamper-evident audit log, backups |
+| Operations | Scheduled scans, notifications with quiet hours and optional email digests, signed, tamper-evident audit log that can be exported and verified offline, backups |
 
 ## Install (Windows)
 
@@ -102,7 +102,7 @@ That file holds raw command output in the same format as the test fixtures. It c
 
 ## Integrations
 
-Every server-side integration starts **switched off**: until you turn one on, nothing leaves this computer. Turn them on and off on the **Integrations** page; every request is logged on the **Outbound data** tab. (Pwned Passwords is on by default because it only runs when you type a password into its check yourself, and only five characters of its hash are sent. Vulnerability matching needs OSV, Microsoft and NVD switched on.)
+Until you act, nothing leaves this computer. Every integration that sends data on its own starts **switched off**. The one exception is Pwned Passwords, which is switched on but only runs when you type a password into its check yourself, and then sends five characters of its hash. Turn integrations on and off on the **Integrations** page; every request is logged on the **Outbound data** tab. Vulnerability matching needs OSV, Microsoft and NVD switched on.
 
 | Integration | Used for | What leaves your machine | Key |
 | --- | --- | --- | --- |
@@ -183,6 +183,49 @@ uv run sentinel-agent run --telemetry                                          #
 uv run python scripts/run_detection_lab.py                                     # precision/recall/coverage/latency
 ```
 
+Built-in rules: Office spawning a script interpreter, autorun persistence, security tooling disabled, the
+suspicious execution chain, LSASS memory access, suspicious scheduled tasks, WMI persistence, Windows binaries
+used to download or run code (certutil, mshta, bitsadmin, rundll32, regsvr32), remote-thread injection,
+backups or recovery destroyed, and bulk file encryption. The collector reads Sysmon events 1, 3, 5, 7, 8, 10,
+11, 13, 19-23 and 26; a rule only fires if your Sysmon configuration logs the event it needs.
+
+**Linux.** On Linux the same engine reads kernel audit records instead of Sysmon, with rules for reverse
+shells and download-and-run, programs run from temporary folders, a web server starting a shell, files written
+to persistence locations (cron, systemd units, SSH keys, `ld.so.preload`), and logging or firewalls being
+switched off. It needs audit rules loaded once as root; see
+[docs/operations.md](docs/operations.md#behavioural-detection-on-linux).
+
+**Sigma rules.** Sentinel X can also run community [Sigma](https://github.com/SigmaHQ/sigma) rules:
+
+```powershell
+git clone --depth 1 https://github.com/SigmaHQ/sigma C:\dev\sigma
+uv run sentinel-sigma C:\dev\sigma\rules\windows                              # what imports, and why the rest do not
+uv run sentinel-agent config --add-sigma-path C:\dev\sigma\rules\windows      # run them with the agent
+uv run python scripts/run_sigma_regression.py C:\dev\sigma                     # check against Sigma's recorded events
+```
+
+About 1,700 of the 2,400 Windows rules import; the rest are skipped with a stated reason rather than run
+half-evaluated. Import is off until you add a folder and defaults to `high`-level rules, because community
+rules are written for everyone and the `medium` ones are noisy. Expect to add suppressions.
+
+**Silencing something you expect.** When a detection is a tool you run on purpose, tell the agent, with a reason:
+
+```powershell
+uv run sentinel-agent config --suppress "C:\Tools\backup\*.exe" --rule impact.mass_file_encryption --reason "nightly backup"
+uv run sentinel-agent config --unsuppress "C:\Tools\backup\*.exe"
+```
+
+The pattern is the full path of the program that *did* the thing (`*` within a folder name, `**` across
+folders). A suppression never applies because a trusted program merely appears somewhere in the evidence,
+and a bare file name is refused, since a copy of it could sit in any folder. Restart the agent to apply.
+
+Sentinel X remembers its process tree and any detections the server has not yet accepted in
+`sentinel-x-state.json` in the agent's folder, so stopping the agent does not lose them.
+
+**Measuring it.** `scripts/replay_dataset.py` replays recorded telemetry (Sysmon XML exports, EVTX converted
+to JSON, or `.jsonl`): a public attack dataset with `--label malicious`, or an export of your own machine's
+log with `--label benign` to get false positives per day.
+
 Precision, recall, ATT&CK technique coverage, detection latency and engine throughput are reported by the lab.
 The design and reasoning are written up chapter by chapter in
 [docs/sentinel-x-learning.md](docs/sentinel-x-learning.md).
@@ -199,12 +242,25 @@ The design and reasoning are written up chapter by chapter in
 
 ## Future work
 
-- Mutual TLS so the Pi's agent can report to the Windows server.
+- Mutual TLS so the Pi's agent can report to the Windows server. This is a design change, not a feature
+  flag: today the server refuses to listen on anything but 127.0.0.1, and that guarantee is what most of the
+  security model rests on.
 - macOS adapter (FileVault, Gatekeeper, SIP, firewall, softwareupdate).
-- Configurable detection thresholds and Sigma-style rule import.
-- Signed releases and a Windows installer; the agent as a Windows service.
+- Configurable detection thresholds; Sigma aggregation and correlation rules.
+- A Windows installer, and the agent as a Windows service (releases are already signed; see
+  [docs/operations.md](docs/operations.md#releases)).
 - Android companion app for device settings exposed through public APIs.
+
+## Security and project documents
+
+- [SECURITY.md](SECURITY.md): how to report a vulnerability.
+- [THREAT_MODEL.md](THREAT_MODEL.md): who Sentinel defends against and where it stops.
+- [docs/audit/](docs/audit/REPOSITORY_AUDIT.md): the December 2026 audit, every finding and its state.
+- [ROADMAP.md](ROADMAP.md): what is planned and what is waiting on a decision.
+- [docs/RELEASE_VALIDATION.md](docs/RELEASE_VALIDATION.md): what was tested before review, and what was not.
+- [docs/design/](docs/design/multi-device.md): proposals not yet built (more than one device, response actions).
+- [CHANGELOG.md](CHANGELOG.md), [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-Private project. Have I Been Pwned data is licensed CC BY 4.0 and attributed wherever it is shown.
+No licence has been chosen, so all rights are reserved: you may read the code, but nothing here grants permission to use, copy or distribute it. Private project. Have I Been Pwned data is licensed CC BY 4.0 and attributed wherever it is shown.

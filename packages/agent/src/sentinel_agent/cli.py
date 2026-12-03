@@ -10,9 +10,11 @@ import sys
 import threading
 import time
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import httpx
 from pydantic import BaseModel
 from sentinel_core.checks import AgentState, Check, CheckContext
 from sentinel_core.models import (
@@ -22,6 +24,7 @@ from sentinel_core.models import (
     DataMode,
     HostInfo,
     MetricSample,
+    Platform,
     ScanStatus,
     ScanType,
     utcnow,
@@ -109,6 +112,24 @@ def fixture_context_factory(fixture: dict[str, Any], host: HostInfo, config: Age
                               cancelled=cancelled)
 
     return factory
+
+
+# Checks an elevated run never performs, whatever the server asks for. They take targets or folders as
+# parameters, and gain nothing from administrator rights.
+ELEVATED_EXCLUDED_PROFILES = frozenset({"network", "malware"})
+
+
+def elevated_limits(config: AgentConfig, registry: CheckRegistry) -> tuple[AgentConfig, CheckRegistry]:
+    """What an elevated run is allowed to use from the standard user's settings: as little as possible.
+
+    The agent's settings file lives in the user's profile, so anything running as that user can edit it. An
+    elevated run therefore ignores every folder list in it (they widen what the agent may read), and drops
+    the checks that scan other hosts or user-chosen folders. Sentinel X telemetry is never run elevated.
+    """
+    from dataclasses import replace
+
+    limited = replace(config, malware_scan_paths=[], project_paths=[], sigma_rule_paths=[], telemetry_enabled=False)
+    return limited, registry.without_profiles(ELEVATED_EXCLUDED_PROFILES)
 
 
 def is_loopback_url(url: str) -> bool:
@@ -226,21 +247,148 @@ def _metrics() -> list[MetricSample]:
     return samples
 
 
-def _telemetry_step(client: Any, engine: Any, host: HostInfo, config: AgentConfig) -> None:
-    """One Sentinel X cycle inside the run loop: read Sysmon, correlate, ship detections. Never fatal."""
-    from .telemetry.collector import CollectorError, SysmonCollector
-    from .telemetry.pump import run_cycle
+def _detection_engine(config: AgentConfig, extra_sigma: list[str] | None = None, product: str | None = None) -> Any:
+    """The Sentinel X engine: built-in rules, plus Sigma rules from the configured folders when there are any."""
+    from sentinel_detect import Engine
+    from sentinel_detect.suppression import SuppressionList, default_suppression_items, load_suppressions
 
-    runner = SafeCommandRunner(SysmonCollector.commands, cancelled=lambda: False)
+    own, refused = load_suppressions(config.suppressions)
+    for message in refused:  # a refused entry is not applied; say so instead of silently ignoring it
+        log.warning("ignored %s", message)
+    if own:
+        log.info("Sentinel X: %d suppression(s) from the agent configuration are active", len(own))
+    suppressions = SuppressionList([*default_suppression_items(), *own])
+
+    def with_baseline(engine: Any) -> Any:
+        if config.baseline_enabled:
+            from sentinel_detect.baseline import RareProcessPair
+
+            engine.rules.append(RareProcessPair())
+            log.info("Sentinel X: the process baseline is on; it reports nothing until it has learned this device")
+        return engine
+
+    paths = [*config.sigma_rule_paths, *(extra_sigma or [])]
+    if not paths:
+        return with_baseline(Engine(suppressions=suppressions))
+    from sentinel_detect.sigma import engine_with_sigma, level_from_name
+
+    product = product or ("windows" if sys.platform == "win32" else "linux")
+    engine, imported = engine_with_sigma(paths, level_from_name(config.sigma_min_level), product)
+    engine.suppressions = suppressions
+    log.info("Sigma: %d rules imported from %d folder(s), %d skipped (run `sentinel-sigma` for the reasons)",
+             len(imported.rules), len(paths), len(imported.skipped))
+    return with_baseline(engine)
+
+
+def _live_collector(host: HostInfo, config: AgentConfig, audit_state: Any = None) -> tuple[Any, StagedState]:
+    """The telemetry source for this machine: Sysmon on Windows, the kernel audit journal on Linux."""
+    from .telemetry.collector import AuditdCollector, SysmonCollector
+
+    kind = AuditdCollector if host.os_family is Platform.LINUX else SysmonCollector
+    runner = SafeCommandRunner(kind.commands, cancelled=lambda: False)
     state = StagedState(FileState())
     ctx = LiveContext(host, runner, state, config.as_mapping(), lambda: False, None, None)
+    return (AuditdCollector(ctx, audit_state) if kind is AuditdCollector else SysmonCollector(ctx)), state
+
+
+STATE_SAVE_SECONDS = 300.0  # how often Sentinel X's memory is written when nothing else forces a save
+
+
+class _TelemetryMemory:
+    """Decides when Sentinel X's state file is written: at once when undelivered detections change, and
+    every few minutes otherwise so a restart loses little of the process tree."""
+
+    def __init__(self, path: Path | None) -> None:
+        self.path = path
+        self.saved_at = time.monotonic()
+        self.saved_waiting = 0
+
+    def save(self, engine: Any, audit_state: Any, *, force: bool = False) -> None:
+        if self.path is None:
+            return
+        from .telemetry import persist
+        from .telemetry.pump import outbox
+
+        waiting = len(outbox(engine))
+        if not force and waiting == self.saved_waiting and time.monotonic() - self.saved_at < STATE_SAVE_SECONDS:
+            return
+        try:
+            persist.save(self.path, engine, audit_state)
+            self.saved_at, self.saved_waiting = time.monotonic(), waiting
+        except OSError as exc:
+            log.warning("Sentinel X state could not be saved: %s", exc)
+
+
+def _telemetry_step(client: Any, engine: Any, host: HostInfo, config: AgentConfig, audit_state: Any = None,
+                    memory: _TelemetryMemory | None = None) -> None:
+    """One Sentinel X cycle inside the run loop: read telemetry, correlate, ship detections. Never fatal."""
+    from .telemetry.collector import CollectorError
+    from .telemetry.pump import correlate, deliver, outbox
+
+    collector, state = _live_collector(host, config, audit_state)
     try:
-        detections = run_cycle(SysmonCollector(ctx), engine, client)
-        state.commit()  # advance the telemetry cursor only after a clean cycle
-        if detections:
-            log.info("shipped %d behavioural detection(s)", len(detections))
+        correlate(collector, engine)
     except CollectorError as exc:
         log.warning("telemetry skipped this cycle: %s", exc)
+        _report_sensor(client, engine, host, error=str(exc))
+        return
+    # The events are accounted for: what they produced is in the outbox. Save that before moving the cursor,
+    # so that a crash between the two re-reads events (harmless) instead of losing detections.
+    if memory is not None:
+        memory.save(engine, audit_state)
+    state.commit()
+    try:
+        detections = deliver(engine, client)
+    except Exception as exc:
+        log.warning("%d behavioural detection(s) are waiting: the server did not accept them (%s)",
+                    len(outbox(engine)), type(exc).__name__)
+        return
+    if detections:
+        log.info("shipped %d behavioural detection(s)", len(detections))
+        if memory is not None:
+            memory.save(engine, audit_state)
+    _report_sensor(client, engine, host)
+
+
+def _report_sensor(client: Any, engine: Any, host: HostInfo | None, error: str | None = None) -> None:
+    """Tell the server how the sensor is doing. Best effort: a failed report must never disturb detection."""
+    from sentinel_core.models import Platform
+    from sentinel_core.telemetry import SensorStatus
+
+    from .telemetry.pump import cycle_stats, outbox
+
+    try:
+        stats = cycle_stats(engine)
+        baseline = next((r.baseline.ready for r in engine.rules if hasattr(r, "baseline")), None)
+        windows = host is not None and host.os_family is Platform.WINDOWS
+        client.send_sensor_status(SensorStatus(
+            collector="sysmon" if windows else "auditd", cycle_at=datetime.now(UTC), ok=error is None,
+            error=(error or None) and error[:300], events=0 if error else int(stats.get("events") or 0),
+            newest_event_at=stats.get("newest"), waiting=len(outbox(engine)), rules=len(engine.rules),
+            rule_errors=sum(engine.rule_errors.values()), dropped_future_events=engine.dropped_future_events,
+            baseline_ready=baseline))
+    except Exception as exc:
+        log.debug("sensor status not sent: %s", type(exc).__name__)
+
+
+SERVER_WAIT_SECONDS = 120  # at sign-in the agent can start before the server has finished starting
+
+
+def _hello_when_ready(client: Any, host: HostInfo, catalog: Any, *, wait: float | None = None,
+                      sleep: Callable[[float], None] = time.sleep) -> None:
+    """Say hello, waiting for a server that is still starting instead of dying with a traceback."""
+    deadline = time.monotonic() + (SERVER_WAIT_SECONDS if wait is None else wait)
+    delay = 2.0
+    while True:
+        try:
+            client.hello(host, catalog)
+            return
+        except httpx.TransportError:
+            if time.monotonic() + delay > deadline:
+                raise
+            log.info("server not reachable yet; trying again in %.0f s", delay)
+            sleep(delay)
+            delay = min(delay * 2, 15.0)
 
 
 def cmd_run(args: argparse.Namespace, registry: CheckRegistry) -> int:
@@ -250,7 +398,17 @@ def cmd_run(args: argparse.Namespace, registry: CheckRegistry) -> int:
     if not config.server_url:
         print("Not enrolled. Run: sentinel-agent enroll --server http://127.0.0.1:8765 --code <code>", file=sys.stderr)
         return 2
-    token = load_token(config.server_url)
+    try:
+        # agent.json is a plain file: check the address again here, not only when enrolling.
+        server_url = validate_server_url(config.server_url or "")
+        config.server_url = server_url
+    except ValueError as exc:
+        print(f"The saved server address is not usable ({exc}). Enroll again.", file=sys.stderr)
+        return 2
+    catalog = registry.descriptors()  # the server is told about every check, including ones this run declines
+    if args.elevated:
+        config, registry = elevated_limits(config, registry)
+    token = load_token(server_url)
     if not token:
         print("No device token found. Enroll again.", file=sys.stderr)
         return 2
@@ -269,16 +427,20 @@ def cmd_run(args: argparse.Namespace, registry: CheckRegistry) -> int:
     if args.elevated and not host.is_elevated:
         print("--elevated needs an administrator shell. Use scripts/elevated-scan.ps1.", file=sys.stderr)
         return 2
-    if args.elevated and not is_loopback_url(config.server_url):
+    if args.elevated and not is_loopback_url(server_url):
         # The server URL comes from a file the standard user can edit; admin-only data stays on this machine.
         print("Elevated scans only report to a Sentinel server on this computer (127.0.0.1).", file=sys.stderr)
         return 2
-    client = ServerClient(config.server_url, token)
+    client = ServerClient(server_url, token)
     try:
-        client.hello(host, registry.descriptors())
+        _hello_when_ready(client, host, catalog)
     except AuthError as exc:
         print(str(exc), file=sys.stderr)
         return 2
+    except httpx.HTTPError as exc:
+        print(f"The Sentinel server at {server_url} did not answer ({type(exc).__name__}). "
+              "Start it, then run the agent again.", file=sys.stderr)
+        return 3
     try:
         import psutil
 
@@ -288,11 +450,34 @@ def cmd_run(args: argparse.Namespace, registry: CheckRegistry) -> int:
     log.info("agent %s polling %s (%s)", __version__, config.server_url, "elevated" if host.is_elevated else "standard")
     telemetry_on = (args.telemetry or config.telemetry_enabled) and not args.fixtures and not args.elevated
     engine = None
+    audit_state = None
+    memory: _TelemetryMemory | None = None
     if telemetry_on:
-        from sentinel_detect import Engine
+        from .telemetry.auditd import AuditState
 
-        engine = Engine()
-        log.info("Sentinel X telemetry enabled (reading Sysmon, shipping behavioural detections)")
+        engine = _detection_engine(config, product=host.os_family.value)
+        audit_state = AuditState()  # which process each PID currently is; must outlive a single cycle
+        from .telemetry import persist
+
+        memory = _TelemetryMemory(agent_home() / persist.FILE_NAME)
+        restored = persist.load(memory.path, engine, audit_state) if memory.path else {}
+        if any(restored.values()):
+            log.info("Sentinel X resumed with %d process(es), %d undelivered detection(s)",
+                     restored["processes"], restored["outbox"])
+        source = "the kernel audit journal" if host.os_family is Platform.LINUX else "Sysmon"
+        log.info("Sentinel X telemetry enabled (reading %s, shipping behavioural detections)", source)
+    try:
+        return _poll_forever(args, config, client, registry, host, factory, demo_elevated, engine, audit_state, memory)
+    finally:
+        if engine is not None and memory is not None:
+            memory.save(engine, audit_state, force=True)  # an orderly stop keeps everything
+
+
+def _poll_forever(args: argparse.Namespace, config: AgentConfig, client: Any, registry: CheckRegistry, host: HostInfo,
+                  factory: ContextFactory, demo_elevated: tuple[HostInfo, ContextFactory] | None, engine: Any,
+                  audit_state: Any, memory: _TelemetryMemory | None) -> int:
+    from .transport import AuthError
+
     last_metrics = 0.0
     last_telemetry = 0.0
     idle_deadline = time.monotonic() + args.idle_exit if args.idle_exit else None
@@ -304,7 +489,7 @@ def cmd_run(args: argparse.Namespace, registry: CheckRegistry) -> int:
                 client.send_metrics(_metrics())
             if engine is not None and time.monotonic() - last_telemetry >= max(config.poll_interval_seconds, 15.0):
                 last_telemetry = time.monotonic()
-                _telemetry_step(client, engine, host, config)
+                _telemetry_step(client, engine, host, config, audit_state, memory)
             job = client.next_job(elevated=args.elevated)
             job_host, job_factory = host, factory
             if job is None and demo_elevated is not None and not args.elevated:
@@ -347,29 +532,30 @@ def _run_job(client: Any, registry: CheckRegistry, host: HostInfo, factory: Cont
 
 def cmd_telemetry(args: argparse.Namespace, registry: CheckRegistry) -> int:
     """Run Sentinel X behavioural detection over Sysmon telemetry (live, or a saved export)."""
-    from sentinel_detect import Engine
     from sentinel_detect.replay import _format
 
-    from .telemetry.collector import CollectorError, ExportCollector, SysmonCollector
+    from .telemetry.collector import AuditExportCollector, CollectorError, ExportCollector
 
+    product = None
     try:
         if args.export:
-            events = ExportCollector(args.export).collect()
+            linux_export = str(args.export).lower().endswith(".log")  # audit.log; Sysmon exports are XML
+            product = "linux" if linux_export else "windows"
+            events = (AuditExportCollector(args.export) if linux_export else ExportCollector(args.export)).collect()
             source = f"export {args.export}"
         else:
             config = AgentConfig.load()
             host = current_host()
-            runner = SafeCommandRunner(SysmonCollector.commands, cancelled=lambda: False)
-            state = StagedState(FileState())
-            ctx = LiveContext(host, runner, state, config.as_mapping(), lambda: False, None, None)
-            events = SysmonCollector(ctx).collect()
+            product = host.os_family.value
+            collector, state = _live_collector(host, config)
+            events = collector.collect()
             state.commit()  # advance the cursor only after a clean read
-            source = f"live Sysmon log on {host.hostname}"
+            source = f"live {'audit journal' if host.os_family is Platform.LINUX else 'Sysmon log'} on {host.hostname}"
     except CollectorError as exc:
         print(f"Telemetry unavailable: {exc}", file=sys.stderr)
         return 2
 
-    detections = Engine().feed_stream(events)
+    detections = _detection_engine(AgentConfig.load(), args.sigma, product).feed_stream(events)
     if args.json:
         print(json.dumps({"source": source, "events": len(events),
                           "detections": [d.model_dump(mode="json") for d in detections]}, indent=2, default=str))
@@ -398,7 +584,8 @@ def cmd_status(args: argparse.Namespace, registry: CheckRegistry) -> int:
 def cmd_config(args: argparse.Namespace, registry: CheckRegistry) -> int:
     config = AgentConfig.load()
     changed = False
-    for attr, values in (("malware_scan_paths", args.add_malware_path), ("project_paths", args.add_project_path)):
+    for attr, values in (("malware_scan_paths", args.add_malware_path), ("project_paths", args.add_project_path),
+                         ("sigma_rule_paths", args.add_sigma_path)):
         for value in values or []:
             p = str(Path(value).resolve())
             if not Path(p).is_dir():
@@ -408,6 +595,32 @@ def cmd_config(args: argparse.Namespace, registry: CheckRegistry) -> int:
             if p not in lst:
                 lst.append(p)
                 changed = True
+    if args.sigma_level:
+        config.sigma_min_level = args.sigma_level
+        changed = True
+    if args.suppress:
+        from sentinel_detect.suppression import load_suppressions
+
+        if not args.reason:
+            print("--suppress needs --reason: every suppression records why it exists", file=sys.stderr)
+            return 2
+        entry: dict[str, Any] = {"image": args.suppress, "reason": args.reason}
+        if args.rule:
+            entry["rule_id"] = args.rule
+        _, refused = load_suppressions([entry])
+        if refused:
+            print(refused[0].split(": ", 1)[-1], file=sys.stderr)
+            return 2
+        if entry not in config.suppressions:
+            config.suppressions.append(entry)
+            changed = True
+    if args.baseline:
+        config.baseline_enabled = args.baseline == "on"
+        changed = True
+    if args.unsuppress:
+        kept = [e for e in config.suppressions if e.get("image") != args.unsuppress]
+        changed = changed or len(kept) != len(config.suppressions)
+        config.suppressions = kept
     if changed:
         config.save()
     print(json.dumps(config.as_mapping(), indent=2))
@@ -438,13 +651,27 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--elevated", action="store_true", help="only take elevated scans (admin shell)")
     r.add_argument("--fixtures", metavar="FILE", help="DEMO MODE: answer jobs from a fixture file")
     r.add_argument("--idle-exit", type=float, default=0, help="exit after this many idle seconds")
-    t = sub.add_parser("telemetry", help="run Sentinel X behavioural detection over Sysmon telemetry")
-    t.add_argument("--export", metavar="FILE", help="analyze a saved Sysmon log export (XML) instead of the live log")
+    t = sub.add_parser("telemetry", help="run Sentinel X behavioural detection over Sysmon or Linux audit telemetry")
+    t.add_argument("--export", metavar="FILE",
+                   help="analyze a saved export instead of the live log: a Sysmon XML export, or a Linux audit.log")
     t.add_argument("--json", action="store_true")
+    t.add_argument("--sigma", metavar="DIR", action="append", help="also run the Sigma rules in this folder")
     sub.add_parser("status", help="show agent configuration")
     c = sub.add_parser("config", help="show or change agent configuration")
     c.add_argument("--add-malware-path", action="append")
     c.add_argument("--add-project-path", action="append")
+    c.add_argument("--add-sigma-path", action="append", help="a folder of Sigma rules for Sentinel X to run")
+    c.add_argument("--suppress", metavar="PROGRAM",
+                   help=r"stop reporting Sentinel X detections whose actor is this program (full path; * within a "
+                        r"folder name, ** across folders), e.g. C:\Tools\backup\*.exe")
+    c.add_argument("--rule", metavar="RULE_ID", help="with --suppress: only for this rule")
+    c.add_argument("--reason", help="with --suppress: why this is expected (required)")
+    c.add_argument("--baseline", choices=["on", "off"],
+                   help="Sentinel X: learn which programs start which on this device and report new pairings "
+                        "of code-running programs (off by default; quiet until it has learned)")
+    c.add_argument("--unsuppress", metavar="PROGRAM", help="remove the suppressions for this program pattern")
+    c.add_argument("--sigma-level", choices=["low", "medium", "high", "critical"],
+                   help="lowest Sigma rule level to import (default: high)")
     return p
 
 

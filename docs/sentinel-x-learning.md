@@ -16,7 +16,11 @@ we are and why each piece exists.
 - **Chapter 3 — Surfacing detections (done).** Storing detections on the server and showing them in the
   dashboard — conclusions only, never the firehose.
 - **Chapter 4 — The measurement lab (done).** Scoring the engine against documented attacks: true/false
-  positives, technique coverage, detection latency, and overhead. ← *you are here*
+  positives, technique coverage, detection latency, and overhead.
+- **Chapter 5 — Breadth, and evidence you did not write (done).** Seven tradecraft rules, eight more Sysmon
+  event types, Sigma rule import, and replaying recordings made by other people.
+- **Chapter 6 — A second operating system (done).** The same engine reading Linux kernel audit records.
+  ← *you are here*
 
 ---
 
@@ -526,10 +530,10 @@ uv run python scripts/run_detection_lab.py
 ```
 
 ```
-  precision 100%   recall 100%   (TP 4  FP 0  FN 0  TN 4)
-  ATT&CK techniques covered: 5/5
-  detection latency (s): min 1  median 1  max 1
-  throughput: ~279,000 events/s  (3.6 us/event)
+  precision 100%   recall 100%   (TP 14  FP 0  FN 0  TN 11)
+  ATT&CK techniques covered: 14/14
+  detection latency (s): min 0  median 1  max 4
+  throughput: ~170,000 events/s  (5.9 us/event)
 ```
 
 - **Recall** (TP / (TP+FN)) — of the malicious scenarios, how many we caught. A miss is a false negative: the
@@ -579,3 +583,434 @@ meaningful: the engine's cost is a property of the events, not of a particular r
 conclusions a home, and Chapter 4 gave you the instruments to measure them. From here the work is iterative —
 grow the corpus, add rules judged against it, and, when a stream Sysmon can't give you matters, write the raw
 ETW consumer for that one source (Chapter 2, Lesson 9). The platform is built; what remains is the craft.*
+
+---
+
+## Chapter 5 — Breadth, and evidence you did not write
+
+Four chapters built a careful engine with four rules. This one makes it broad, and then does the thing
+Chapter 4 said was missing: it measures the engine against events that somebody else recorded.
+
+### Lesson 21: More senses before more rules
+
+A rule can only reason about events the collector hands it. The collector in `telemetry/sysmon.py` now maps
+eight more Sysmon event ids:
+
+| ID | What it records | Why it matters |
+| --- | --- | --- |
+| 8 | One process starting a thread inside another | Process injection |
+| 10 | One process opening a handle to another | Reading LSASS memory to steal credentials |
+| 19, 20, 21 | WMI filter, consumer and binding registered | Fileless persistence |
+| 22 | A DNS lookup, with the process that made it | Which program contacted which name |
+| 23, 26 | A file deleted | The other half of "rewrite every document" |
+
+Two of these needed a decision. Events 8 and 10 involve *two* processes, so the event schema gained
+`target_image` and `target_guid`; the actor stays where it always was. WMI events name no process at all, so
+they are anchored to a fixed placeholder GUID rather than pretending one exists.
+
+> **Q:** Sysmon only writes event 10 if its configuration asks for it. What does a missing event mean?
+>
+> **A:** Nothing. Absence of telemetry is not evidence of absence. A machine whose Sysmon configuration does
+> not log process access will never fire the LSASS rule, however many times LSASS is dumped. Coverage is a
+> property of the rule *and* the configuration feeding it.
+
+### Lesson 22: Seven rules about what was done
+
+`rules_tradecraft.py` holds rules for single recognisable actions: LSASS memory access, a suspicious scheduled
+task, a WMI consumer that runs code, a Windows binary used as a downloader, a thread injected by a script
+host, backups destroyed, and files encrypted in bulk. Read `LsassAccess` first. Its whole job is narrowing:
+it ignores handles without the memory-read right, and it trusts Windows components by *full path*, so a file
+named `svchost.exe` in a temp folder is not trusted.
+
+`MassFileEncryption` is the second stateful rule and worth comparing with `SuspiciousExecChain`. That one
+correlates *different* events through lineage. This one counts *one* kind of event per process in a sliding
+window and fires only when the files share one appended extension. The shared extension is the discriminator:
+a compiler writes many files too.
+
+Every one of these rules is paired in `corpus_tradecraft.py` with a benign look-alike that must stay silent:
+Defender reading LSASS, an administrator scheduling a backup, `vssadmin list shadows`, an archiver writing
+thirty `.docx.zip` files.
+
+### Lesson 23: Borrowing other people's rules
+
+Hand-writing a class per technique does not scale to the few hundred techniques in ATT&CK. The detection
+community publishes rules in a shared format, [Sigma](https://github.com/SigmaHQ/sigma), and `sigma.py`
+imports the ones we can run:
+
+```bash
+git clone --depth 1 https://github.com/SigmaHQ/sigma C:\dev\sigma
+uv run sentinel-sigma C:\dev\sigma\rules\windows          # what imports, and why the rest do not
+uv run sentinel-agent config --add-sigma-path C:\dev\sigma\rules\windows
+```
+
+The importer's most important behaviour is what it refuses. A rule that tests a field we do not capture, or
+uses an aggregation we do not implement, is skipped with the reason recorded. Evaluating it anyway would give
+you a rule that can never fire and a coverage number that lies. At the time of writing, 1,694 of the 2,427
+Windows rules import at level medium and above; most of the rest need PowerShell script-block logs or Windows
+channels the collector does not read.
+
+> **Q:** Thousands of free rules. Why not enable them all?
+>
+> **A:** Because they were written for everyone, not for you. Run against this project's benign scenarios,
+> Sigma's `medium` rules fire on five of eleven; its `high` rules on two. That is why import defaults to
+> `high`, why imported detections say they are leads, and why suppression applies to them like any other
+> rule. They also cost time: about 1,000 events per second with the `high` set loaded, against roughly
+> 170,000 without. Fine for a workstation, worth knowing.
+
+### Lesson 24: Evidence you did not write
+
+Chapter 4 ended on an uncomfortable fact: the corpus was written by the same person as the rules. The Sigma
+project publishes something that fixes this for the importer: for hundreds of rules, a real event recorded
+while the behaviour was performed.
+
+```bash
+uv run python scripts/run_sigma_regression.py C:\dev\sigma
+```
+
+```
+  samples with Sysmon events for an imported rule: 371
+  matched by their own rule: 371 (100.0%)
+```
+
+The first run scored 98.1%. The seven misses shared one cause, Sigma's rule that `\\` means a single
+backslash, and fixing it is the kind of bug a self-written corpus would never have found.
+
+`scripts/replay_dataset.py` asks the two questions that matter about the engine as a whole:
+
+```bash
+uv run python scripts/replay_dataset.py C:\datasets\attacks --label malicious   # does it catch real attacks?
+wevtutil qe Microsoft-Windows-Sysmon/Operational /f:xml > my-week.xml
+uv run python scripts/replay_dataset.py my-week.xml --label benign               # how noisy is it here?
+```
+
+On the same Sigma recordings the eleven built-in rules alone fire on 27 of 377 (7.2%). That is not a failure;
+those samples span hundreds of techniques and the built-in rules cover about a dozen. It is the honest
+baseline, and the number to move. The benign replay is the one only you can run: a few days of your own
+machine's Sysmon log, where every detection is a false positive or something you ought to look at.
+
+### Check your understanding
+
+1. The LSASS rule trusts `C:\Windows\System32\svchost.exe` but not `svchost.exe`. What attack does matching
+   on the full path prevent? (Lesson 22.)
+2. A Sigma rule tests `OriginalFileName`. Before this chapter the collector did not record that field. Why is
+   skipping the rule better than running it? (Lesson 23.)
+3. The regression run says 100%. The dataset replay says 7.2%. Both are true. What does each one measure?
+   (Lesson 24.)
+
+---
+
+## Chapter 6 — A second operating system
+
+The engine was written against a schema, not against Windows. This chapter is the test of that claim: a Linux
+collector feeding the same engine, with no change to the engine at all.
+
+### Lesson 25: The same shape from a different source
+
+`telemetry/auditd.py` does for Linux what `telemetry/sysmon.py` does for Windows. The kernel audit subsystem
+describes one event as several records that share a serial number: a `SYSCALL` record for who did it, an
+`EXECVE` record for the arguments, a `SOCKADDR` for where a connection went, `PATH` records for the files
+touched. The collector groups them and emits the same `TelemetryEvent` the Sysmon collector does.
+
+Three things had to be solved in the collector so the rules would not have to know:
+
+- **No process GUID.** Linux reuses PIDs and offers nothing like Sysmon's ProcessGuid, so a process is named
+  `lx:<pid>:<serial of its exec>`. An `AuditState` object remembers which name each live PID has, and it is
+  kept across batches, because a child is often logged in a later batch than its parent.
+- **Hex-encoded text.** A value containing a space arrives as bare hexadecimal. `a2="-c"` is text;
+  `a2=6375726C...` is the same kind of thing, encoded. Only unquoted values are decoded.
+- **Syscall numbers differ by architecture.** `connect` is 42 on x86-64 and 203 on a Raspberry Pi. Process
+  creation is recognised by the presence of an `EXECVE` record instead, which is the same everywhere.
+
+> **Q:** The Linux rules live in the same engine as the Windows ones. Why don't they fire on each other's
+> events?
+>
+> **A:** Nothing stops them except what they look for. Windows rules match `powershell.exe` and registry
+> paths; Linux rules match `/usr/bin/bash` and `/etc/cron.d/`. A test (`test_windows_and_linux_rules_do_not_cross_fire`)
+> runs every scenario in the corpus and fails if a rule ever fires on the other platform's scenario.
+
+### Lesson 26: A false positive the lab caught before you did
+
+The first version of the "defences disabled" rule looked for `history -c` anywhere in a command line. The
+benign scenario written beside it included `git commit -m 'history -c fix'`, and the lab reported 95%
+precision. The fix was not a cleverer pattern. It was asking *which program can perform this action*:
+`history -c` is a shell built-in, so it only counts inside a shell's command line; `ufw disable` only counts
+when the program is `ufw` or a shell. Each pattern in `rules_linux.py` now carries the programs it applies to.
+The same thing happened with `/etc/cron.d.bak/` matching a pattern meant for `/etc/cron.d/`.
+
+Both were found by a benign case written *before* the rule was trusted. That is the habit to keep.
+
+### What has not been proven
+
+Everything in this chapter was tested against recorded and synthetic audit records, including both shapes
+the journal stores them in. It has not been run against a live Linux machine. The first thing to do on the
+Raspberry Pi is `sentinel-agent telemetry`, and to compare what it prints with `journalctl _TRANSPORT=audit`.
+
+### Check your understanding
+
+1. Why does `AuditState` have to outlive a single call to the collector? (Lesson 25.)
+2. A rule for `systemctl stop auditd` fires on `grep -r "systemctl stop auditd" /etc`. What is the general
+   fix, and where is it implemented? (Lesson 26.)
+
+
+---
+
+## Chapter 7 — Attacking your own sensor
+
+Six chapters built a sensor and measured whether it finds attacks. This chapter asks a different question:
+what happens when the attacker knows the sensor is there? An audit of the whole pipeline
+([docs/audit/findings/detect.md](audit/findings/detect.md)) reproduced each problem below before anything was
+changed. Every lesson here is a mistake this project actually made.
+
+### Lesson 27: The input is written by the adversary
+
+A command line is not data about an attack. It is text the attacker typed. Everything the engine reads
+(command lines, file names, registry values, timestamps) is chosen by the person it is trying to catch.
+
+The worst finding was small. A detection has a field for the process it concerns, limited to 300 characters.
+A rule copied a command line into it. One command line longer than that made the rule raise an error, the
+error escaped the engine, and the collector, which only moves its bookmark after a batch succeeds, read
+the same record again. And again. Detection stopped until the agent was restarted, and all it took was one
+long command.
+
+Three separate defences now sit on that path, because each alone is one mistake away from failing:
+
+- text that goes into a detection is clipped (`_clip` in `rules.py`), and long dedup keys are replaced by a
+  prefix plus a hash, so the key stays unique but bounded;
+- the engine wraps each rule: a rule that fails on an event is counted in `engine.rule_errors`, logged once
+  with its traceback, and the other rules still see the event;
+- the collector skips a record it cannot map and still advances.
+
+> **Q:** If the first fix stops the error, why keep the other two?
+>
+> **A:** Because the first fix covers the one field that was found. The second covers every rule that will
+> ever be written, including imported ones. The third covers records that fail before any rule runs. A sensor
+> that one malformed record can stop is a sensor with an off switch the attacker can reach.
+
+### Lesson 28: Time is input too
+
+Every rule's window ("these three things within two minutes") is measured in event time, which is what makes
+replays exact. But event time comes from the event. One record stamped in the year 2099 made every
+half-finished chain look ancient, and they were all thrown away. The engine now drops events more than a day
+ahead of the real clock and counts them (`dropped_future_events`). Old timestamps are left alone: replaying
+last year's recording must keep working.
+
+### Lesson 29: Worst case, not average case
+
+Two data structures were fast in every test and catastrophically slow in production conditions.
+
+**The process tree.** When full, it made room by scanning for the oldest exited process: a walk over every
+node, on every insert. A tree is full precisely when a machine has been running for a while, so the steady
+state of a long-running agent was 16 to 55 process creations per second. The fix keeps exited processes in
+their own ordered list, so eviction takes the same time whatever the size.
+
+**Wildcards.** A Sigma value like `*\temp\*\*.exe` was turned into a regular expression with `.*` for each
+star. On text that almost matches, a regular expression engine tries every way of dividing the text between
+the stars. With four stars and 2,000 characters that was six seconds; with more, hours. The replacement
+(`_glob_match` in `sigma.py`) walks the text once and only ever returns to the most recent star, so its cost
+is at most text length times pattern length.
+
+> **Q:** The lab measured over 100,000 events per second. How did it miss both?
+>
+> **A:** It measured the cases it was given: a tree that never filled and rules with no wildcards under
+> hostile text. A throughput number describes one workload. The question to ask of any structure is "what is
+> the most expensive input, and who gets to choose it?"
+
+### Lesson 30: Sent is not delivered
+
+The engine reports a behaviour once and then stays quiet about repeats for an hour. The agent posted the
+detections to the server and did not look at the answer. If the server was restarting, the detection was
+gone: the engine believed it had reported it, and would not say it again.
+
+The agent now keeps an **outbox**. Detections go in when the engine produces them and come out only when the
+server has accepted them. That is "at least once" delivery, and it has a price: the server may receive the
+same detection twice (the answer was lost, not the request). So the server has to be **idempotent**: a
+detection whose last-seen time is not newer than what is stored changes nothing.
+
+> **Q:** Why not make delivery "exactly once" and skip the idempotency?
+>
+> **A:** Because over a network you cannot tell "the server never got it" from "the server got it and the
+> reply was lost". You can only choose which mistake to risk: losing it or sending it twice. A security tool
+> chooses twice, and makes twice harmless.
+
+### Lesson 31: A decision should expire
+
+Dismissing a detection means "I looked, this is fine". The server stored that against the behaviour's key and
+then swallowed every later occurrence with the same key, forever. Dismiss a script writing to a startup
+folder in June and the server said nothing when different malware did the same in December.
+
+A dismissal now covers an episode, not eternity: if the same behaviour comes back after 24 quiet hours, the
+detection is reopened and the user is notified again. A quick repeat stays dismissed.
+
+### Lesson 32: A lock that the burglar can re-key
+
+The audit log is a hash chain whose head is signed with a key kept outside the database. The verifier had a
+flaw that is easy to miss: when it found entries without a signature it helpfully signed them. So an attacker
+who could edit the database file rewrote history, rebuilt the chain, deleted the signatures, and asked the
+product to verify. It came back "verified", signed with the real key.
+
+The fix has three parts, all outside the database: an **anchor** recording the last sealed position, a keyed
+**tag** on every entry so rows cannot be invented, and one rule: *verification never writes*. The twelve
+attacks in `test_audit_anchor.py` each perform the tampering with plain SQL and then run the product's own
+check.
+
+### What has not been proven
+
+None of this was run on Windows. The engine fixes are platform-neutral and tested; the collector's behaviour
+under a real, busy Sysmon log is not measured. Engine state and the outbox still live in memory, so a restart
+at the wrong moment can lose a chain in progress or an unsent detection. That is the next piece of work.
+
+### Check your understanding
+
+1. One long command line used to stop detection entirely. Name the three places that now prevent it and say
+   what each one covers that the others do not. (Lesson 27.)
+2. Why does the engine drop events from the far future but accept events from the far past? (Lesson 28.)
+3. The process tree was fast in the lab and slow on a real machine. What was different? (Lesson 29.)
+4. The server receives the same detection twice. What does it do, and why is that the right design rather
+   than a workaround? (Lesson 30.)
+5. Why must an audit verifier never write to what it verifies? (Lesson 32.)
+
+---
+
+## Chapter 8 — Measuring before fixing
+
+Chapter 7 fixed things that were broken. This chapter is about rules that worked exactly as written and were
+still wrong, and about the order of work that keeps you honest.
+
+### Lesson 33: Put the failure in the corpus first
+
+The audit listed ordinary programs that set off the highest-severity rule, and one-step variations of attacks
+that every rule missed. The tempting move is to fix the rules. The better move is to add those cases to the
+labelled corpus first and run the lab:
+
+```
+before:  precision 90%   recall 73%   (TP 19  FP 2  FN 7  TN 16)
+after:   precision 100%  recall 100%  (TP 26  FP 0  FN 0  TN 18)
+```
+
+The "before" line is the point. For six chapters the lab said 100% and 100%, and it was true of the corpus and
+false of the world, because the same person wrote the rules and the cases. A score only means something
+against cases the rule's author did not choose. Each new case is now permanent: a later change that breaks
+one shows up as a number going down.
+
+> **Q:** The corpus counts a scenario as detected if its rule fires once. One scenario has three variations.
+> What can hide?
+>
+> **A:** Two broken variations behind one working one. That is why `test_rule_variations.py` asserts each
+> variation by itself. The corpus measures the rule set; the unit tests pin the individual behaviours.
+
+### Lesson 34: Trust where a program lives, not what it is called
+
+The Linux persistence rule ignored files written by package managers, recognised by name: `apt`, `dpkg`,
+`systemd`. So malware saved as `/tmp/apt` was trusted. The Windows credential rule had already learned this
+(Lesson 22) and the Linux rule had not. A trusted writer must now run from a system folder such as
+`/usr/bin`; the same name anywhere else is reported with *higher* confidence, because pretending to be a
+system tool is itself a sign.
+
+`crontab` shows the other half of the problem. It is how people edit their own schedule and also the standard
+one-line way to persist. It cannot be trusted and it cannot be an alarm. So it is reported at medium severity
+and low confidence, with text that says both things. Severity and confidence exist for exactly this.
+
+### Lesson 35: Read the command, not the words
+
+`grep -r "systemctl stop auditd" /etc` contains the words of an attack and is a search. The tamper rule looked
+for the words anywhere in a shell's command line. It now splits the string the way a shell would
+(`_simple_commands`): quotes are honoured, `;`, `&&` and `|` separate commands, `sudo` and `VAR=value`
+prefixes are skipped, and a nested `sh -c` is opened. A pattern is only tried against a command whose
+*program* is one that can do the thing.
+
+### Lesson 36: Names can be changed; some cannot
+
+Copying `powershell.exe` to `ps.exe` defeated every rule that looked at the file name. A Windows executable
+carries the name it was built with inside the file, and Sysmon reports it as `OriginalFileName`. The agent had
+been collecting that field all along and no rule read it. `_true_name` now prefers it when it names a program
+the rules care about.
+
+### Lesson 37: A suppression is a decision about one actor
+
+"Trust Word" used to silence an entire attack chain, because Word appeared somewhere in the evidence. A
+suppression is now judged against the process that did the thing. A folder prefix means that folder (not
+`AcmeEvil` for `Acme`), `*` stays inside one folder name, and a bare file name is refused unless you say you
+mean it in any folder. Until this chapter the agent also had no way to add one; now
+`sentinel-agent config --suppress` does it, and requires a reason.
+
+### Lesson 38: Remembering across a restart
+
+The agent saves three things to a private file: the process tree, the record of what it has reported, and the
+detections the server has not yet accepted. The save happens *before* the collector's bookmark moves. If the
+agent dies between the two, it re-reads a few events (harmless, they are already reported). In the other
+order it would have moved past events whose detections were never written down.
+
+What is still lost: a chain that a multi-event rule is half way through. That state lives inside each rule,
+and saving it is future work.
+
+### Check your understanding
+
+1. Why add a failing case to the corpus before fixing the rule? (Lesson 33.)
+2. `/tmp/apt` writes a cron job. Why is the confidence higher than for `bash` doing the same? (Lesson 34.)
+3. Which of these should the tamper rule report: `bash -c 'echo "ufw disable" >> notes.txt'`,
+   `bash -c 'cd /tmp && sudo systemctl stop auditd'`? Why? (Lesson 35.)
+4. State is saved before the bookmark moves. What goes wrong in the other order? (Lesson 38.)
+
+---
+
+## Chapter 9 — Learning what is normal
+
+Every rule so far encodes what attackers do on any machine. This chapter adds the other kind of knowledge:
+what *this* machine does. It is the first step toward anomaly detection, and it is mostly a lesson in how
+little to claim.
+
+### Lesson 39: Use statistics that outliers cannot bend
+
+To ask "is this value unusual?" the obvious tool is the mean and the standard deviation. They fail in exactly
+the situation you care about: the unusual values you have already seen stretch the standard deviation, so the
+next one looks normal. `robust_score` uses the **median** and the **median absolute deviation** instead. Up to
+half the history can be wild without moving either.
+
+For things that change for good (a new workload, a new habit), `Ewma` keeps an average that leans toward
+recent values. Its one rule: score first, update second, or a spike is compared with itself.
+
+### Lesson 40: A baseline starts knowing nothing
+
+`PairBaseline` counts how often each (parent program, child program) pair occurs on a device. On day one it
+has seen nothing, so *everything* is new. Reporting all of it would be worthless, so the baseline is not
+`ready` until it has seen enough program starts over enough days. That waiting period is called **cold
+start**, and every anomaly system has one whether or not it admits it.
+
+Two more pieces of housekeeping keep it honest over time. Counts are halved periodically, so a habit you
+dropped a year ago fades (this is **concept drift**), and the table cannot grow without bound. And it can be
+reset, with a generation number, for the day you realise it was learning during an incident.
+
+> **Q:** What does a baseline learn if the machine was already compromised when it started?
+>
+> **A:** That the intruder is normal. A baseline has no idea what is good, only what is frequent. This is the
+> deepest limit of anomaly detection and the reason it supplements rules and never replaces them.
+
+### Lesson 41: Measure with data the model did not see
+
+It would be easy to train the baseline on the corpus and then score the corpus: every benign scenario would
+pass, because the baseline had memorised it. That is **leakage**, and it is how impressive, meaningless
+numbers get made. `evaluate_pair_baseline` holds each benign scenario out in turn: learn from the others,
+then test on the one it has never seen.
+
+```
+process baseline alone: flags 11 of 26 malicious and 5 of 18 benign scenarios
+```
+
+Read that plainly. It catches under half the attacks and raises a false alarm on more than a quarter of
+ordinary scenarios. It is a weak signal. So it ships switched off, at low severity, with an explanation that
+says "a statistical observation, not a known attack pattern". And the number describes a small hand-written
+corpus; it says nothing yet about a real machine. Recording a real one is the next step, and until then no
+"detection rate" appears anywhere in this project.
+
+> **Q:** Why not use a more powerful model (an isolation forest, a neural network) to get better numbers?
+>
+> **A:** Better numbers on what? With no independent data there is nothing to show an improvement on. A
+> complex model would fit the corpus better and tell you less. Complexity has to be earned by beating the
+> simple method on data neither has seen.
+
+### Check your understanding
+
+1. Three spikes are already in the history. Why does the mean-based score miss the fourth and the median-based
+   one catch it? (Lesson 39.)
+2. What is cold start, and what would happen without the `ready` check? (Lesson 40.)
+3. Why is "train on the corpus, test on the corpus" worthless, and what does leave-one-out change? (Lesson 41.)

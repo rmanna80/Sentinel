@@ -18,6 +18,7 @@ import { BehaviorSummaryTiles } from "./BehaviorSummaryTiles";
 import { DetectionCard, StatusTag, TechniqueChips } from "./DetectionCard";
 import { EventList } from "./EventList";
 import { ProcessTree } from "./ProcessTree";
+import { SensorHealth } from "./SensorHealth";
 
 const STATUS_FILTERS = [
   { value: "open", label: "Open (new + acknowledged)" },
@@ -35,7 +36,9 @@ const SEVERITY_FILTERS = [
 export function BehaviorPage() {
   const [params, setParams] = useSearchParams();
   const summary = useBehaviorSummary();
-  const [openId, setOpenId] = useState<number | null>(null);
+  // A link such as /behavior?detection=12 (from an assistant citation or a notification) opens that detection.
+  const linked = Number(params.get("detection"));
+  const [openId, setOpenId] = useState<number | null>(Number.isInteger(linked) && linked > 0 ? linked : null);
 
   const [search, setSearch] = useState(params.get("q") ?? "");
   const [debounced] = useDebouncedValue(search, 300);
@@ -79,6 +82,8 @@ export function BehaviorPage() {
         ) : (
           <BehaviorSummaryTiles summary={summary.data} />
         )}
+
+        <SensorHealth />
 
         <Panel padded={false}>
           <div className={classes.filters} role="search" aria-label="Filter detections">

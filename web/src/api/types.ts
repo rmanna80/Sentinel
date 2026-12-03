@@ -102,6 +102,9 @@ export type NetworkScanRequest = S["NetworkScanRequest"];
 export type NetworkScanCreate = S["NetworkScanCreate"];
 export type NetworkPreview = S["NetworkPreview"];
 export type NetworkSummary = S["NetworkSummary"];
+export type NetworkDeviceOut = S["NetworkDeviceOut"];
+export type NetworkDeviceList = S["NetworkDeviceList"];
+export type NetworkDeviceUpdate = S["NetworkDeviceUpdate"];
 export type NetworkFact = S["NetworkFact"];
 
 // Assistant
@@ -131,6 +134,7 @@ export type DetectionDetail = S["DetectionDetail"];
 export type DetectionPage = S["DetectionPage"];
 export type DetectionStatusUpdate = S["StatusUpdate"];
 export type BehaviorSummary = S["BehaviorSummary"];
+export type SensorOut = S["SensorOut"];
 export type RuleCount = S["RuleCount"];
 
 // Field data (passive Wi-Fi/RF/host surveys)

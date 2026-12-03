@@ -196,6 +196,7 @@ function AuditRow({ a, open, onToggle }: { a: AuditEntry; open: boolean; onToggl
 
 const DEFAULT_NOTIFY: NotificationSettings = {
   min_severity: "high",
+  new_network_devices: true,
   quiet_hours_enabled: false,
   quiet_start: "22:00",
   quiet_end: "07:00",
@@ -243,6 +244,12 @@ function NotificationsTab() {
               value={form.min_severity}
               onChange={(v) => v && set("min_severity", v)}
               w={260}
+            />
+            <Switch
+              label="Tell me when a new device appears on the network"
+              description="One notice the first time a computer sees a hardware address it has not seen before. The first reading of a network is recorded quietly."
+              checked={form.new_network_devices}
+              onChange={(e) => set("new_network_devices", e.currentTarget.checked)}
             />
             <Switch
               label="Quiet hours"
@@ -320,21 +327,29 @@ function NotificationsTab() {
 
 // ------------------------------------------------------------------------------------------ retention
 
+const DEFAULT_RETENTION: RetentionSettings = {
+  log_event_days: 90,
+  metric_days: 90,
+  outbound_request_days: 180,
+  read_notification_days: 180,
+  dismissed_detection_days: 365,
+};
+
 function RetentionTab() {
   const settings = useAppSettings();
   const save = useSaveSetting("retention");
-  const [form, setForm] = useState<RetentionSettings>({ log_event_days: 90, metric_days: 90 });
+  const [form, setForm] = useState<RetentionSettings>(DEFAULT_RETENTION);
   const [loaded, setLoaded] = useState(false);
   useEffect(() => {
     if (settings.data && !loaded) {
-      setForm({ log_event_days: 90, metric_days: 90, ...settings.data.retention });
+      setForm({ ...DEFAULT_RETENTION, ...settings.data.retention });
       setLoaded(true);
     }
   }, [settings.data, loaded]);
   if (settings.isPending) return <Loading />;
   if (settings.isError) return <ErrorState error={settings.error} />;
   return (
-    <Panel title="How long to keep data" description="Older log events and health readings are deleted automatically. Scans, findings and the audit log are kept.">
+    <Panel title="How long to keep data" description="Older rows of these kinds are deleted automatically. Scans, findings, evidence and the audit log are always kept. For the last three, 0 means keep forever.">
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -344,6 +359,9 @@ function RetentionTab() {
         <Stack gap="sm" maw={420}>
           <NumberInput label="Log events (days)" min={1} max={3650} value={form.log_event_days} onChange={(v) => setForm((f) => ({ ...f, log_event_days: typeof v === "number" ? v : f.log_event_days }))} />
           <NumberInput label="Health readings (days)" min={1} max={3650} value={form.metric_days} onChange={(v) => setForm((f) => ({ ...f, metric_days: typeof v === "number" ? v : f.metric_days }))} />
+          <NumberInput label="Record of outbound requests (days)" min={0} max={3650} value={form.outbound_request_days} onChange={(v) => setForm((f) => ({ ...f, outbound_request_days: typeof v === "number" ? v : f.outbound_request_days }))} />
+          <NumberInput label="Notifications you have read (days)" min={0} max={3650} value={form.read_notification_days} onChange={(v) => setForm((f) => ({ ...f, read_notification_days: typeof v === "number" ? v : f.read_notification_days }))} />
+          <NumberInput label="Dismissed behavioural detections (days since last seen)" min={0} max={3650} value={form.dismissed_detection_days} onChange={(v) => setForm((f) => ({ ...f, dismissed_detection_days: typeof v === "number" ? v : f.dismissed_detection_days }))} />
           {save.isError ? (
             <Text c="red" size="sm" role="alert">
               {errorMessage(save.error)}

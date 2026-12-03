@@ -17,6 +17,7 @@ import { useDeviceScope } from "../../layout/DeviceScope";
 import { useDevices } from "../devices/api";
 import { requiredSentence, useAddScope, useDeleteScope, useNetworkSummary, useScope, useUpdateScope } from "./api";
 import classes from "./Network.module.css";
+import { NeighborsTab } from "./NeighborsTab";
 import { NetworkScanDialog } from "./NetworkScanDialog";
 
 const FACT_TITLES: Record<string, string> = {
@@ -29,7 +30,8 @@ const FACT_TITLES: Record<string, string> = {
 
 export function NetworkPage() {
   const [params, setParams] = useSearchParams();
-  const tab = params.get("tab") === "scope" ? "scope" : "summary";
+  const requested = params.get("tab");
+  const tab = requested === "scope" || requested === "devices" ? requested : "summary";
   const { deviceId } = useDeviceScope();
   const [scanOpen, setScanOpen] = useState(false);
   return (
@@ -43,13 +45,17 @@ export function NetworkPage() {
           </Button>
         }
       />
-      <Tabs value={tab} onChange={(v) => setParams(v === "scope" ? { tab: "scope" } : {}, { replace: true })} keepMounted={false}>
+      <Tabs value={tab} onChange={(v) => setParams(v === "scope" || v === "devices" ? { tab: v } : {}, { replace: true })} keepMounted={false}>
         <Tabs.List mb="md">
           <Tabs.Tab value="summary">Device exposure</Tabs.Tab>
+          <Tabs.Tab value="devices">Devices on the network</Tabs.Tab>
           <Tabs.Tab value="scope">Scan scope</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="summary">
           <SummaryTab />
+        </Tabs.Panel>
+        <Tabs.Panel value="devices">
+          <NeighborsTab />
         </Tabs.Panel>
         <Tabs.Panel value="scope">
           <ScopeTab />

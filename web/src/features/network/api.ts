@@ -1,6 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import type {
+  NetworkDeviceList,
+  NetworkDeviceOut,
+  NetworkDeviceUpdate,
   NetworkPreview,
   NetworkScanCreate,
   NetworkScanRequest,
@@ -14,6 +17,7 @@ import type {
 export const networkKeys = {
   scope: ["network", "scope"] as const,
   summary: (id: number) => ["network", "summary", id] as const,
+  devices: (id: number) => ["network", "devices", id] as const,
 };
 
 export function useScope() {
@@ -74,4 +78,21 @@ export function useNetworkSummary(deviceId: number | null) {
 export function requiredSentence(message: string): string | null {
   const m = /type exactly:\s*"([^"]+)"/i.exec(message);
   return m ? m[1] : null;
+}
+
+export function useNetworkDevices(deviceId: number | null) {
+  return useQuery({
+    queryKey: networkKeys.devices(deviceId ?? 0),
+    queryFn: () => api.get<NetworkDeviceList>("/api/network/devices", { device_id: deviceId }),
+    enabled: deviceId !== null,
+  });
+}
+
+export function useUpdateNetworkDevice(deviceId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: number; body: NetworkDeviceUpdate }) =>
+      api.patch<NetworkDeviceOut>(`/api/network/devices/${id}`, body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: networkKeys.devices(deviceId) }),
+  });
 }

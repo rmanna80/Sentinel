@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -20,7 +21,7 @@ from ..config import get_settings
 from ..db import get_db
 from ..deps import AuthContext, current_auth
 from ..integrations import cvss, nvd, osv
-from ..models import Device, FindingRecord, IntelSync, SoftwareRecord, VulnRecord
+from ..models import Device, FindingRecord, IntelSync, SoftwareRecord, VulnRecord, now
 from ..schemas import ORM, Page
 from ..services import hooks
 from ..services import vuln_matcher as vm
@@ -329,9 +330,11 @@ def intel_status(auth: AuthContext = Depends(current_auth), db: Session = Depend
     qdata = q.data if q is not None and isinstance(q.data, dict) else {}
     items = qdata.get("items") or []
     retrying = [e for e in items if e.get("attempts")]
-    kev_data = (rows["kev"].data if rows.get("kev") is not None else None) or {}
-    msrc_data = (rows["msrc"].data if rows.get("msrc") is not None else None) or {}
-    nvd_data = (rows["nvd"].data if rows.get("nvd") is not None else None) or {}
+    def data_of(source: str) -> dict[str, Any]:
+        row = rows.get(source)
+        return (row.data if row is not None else None) or {}
+
+    kev_data, msrc_data, nvd_data = data_of("kev"), data_of("msrc"), data_of("nvd")
     return IntelStatus(
         outbound_enabled=get_settings().outbound_enabled, sources=_source_statuses(db, rows),
         queue=QueueStatus(waiting=len(items), retrying=len(retrying),
@@ -400,3 +403,22 @@ def vulnerability_detail(vuln_id: str, auth: AuthContext = Depends(current_auth)
         kev_ransomware=rec.kev_ransomware, epss=rec.epss, epss_percentile=rec.epss_percentile,
         fetched_at=rec.fetched_at, open_findings=db.execute(open_q).scalar_one(),
     )
+
+
+@router.get("/devices/{device_id}/sbom", response_class=JSONResponse)
+def device_sbom(device_id: int, auth: AuthContext = Depends(current_auth), db: Session = Depends(get_db)) -> JSONResponse:
+    """The device's software inventory as a CycloneDX 1.5 document, for use in other tools."""
+    from ..services.sbom import MAX_COMPONENTS, build_sbom
+
+    device = db.get(Device, device_id)
+    if device is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such device")
+    software = list(db.execute(
+        select(SoftwareRecord).where(SoftwareRecord.device_id == device_id, SoftwareRecord.is_present.is_(True))
+        .order_by(SoftwareRecord.ecosystem, SoftwareRecord.name, SoftwareRecord.id).limit(MAX_COMPONENTS + 1)).scalars())
+    document = build_sbom(device, software, now())
+    audit.record(db, auth.actor, "sbom.exported", "device", device.id, {"components": len(document["components"])})
+    db.commit()
+    safe = "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in device.name)[:60] or "device"
+    return JSONResponse(document, media_type="application/vnd.cyclonedx+json",
+                        headers={"Content-Disposition": f'attachment; filename="sentinel-sbom-{safe}.cdx.json"'})

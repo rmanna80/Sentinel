@@ -1,16 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
-import type {
-  BehaviorSummary,
-  DetectionDetail,
-  DetectionPage,
-  DetectionStatusUpdate,
-  DetectionsQuery,
-} from "../../api/types";
+import type { BehaviorSummary, DetectionDetail, DetectionPage, DetectionStatusUpdate, DetectionsQuery, SensorOut } from "../../api/types";
 
 export const behaviorKeys = {
   all: ["behavior"] as const,
   summary: ["behavior", "summary"] as const,
+  sensors: ["behavior", "sensors"] as const,
   list: (q: DetectionsQuery) => ["behavior", "list", q] as const,
   detail: (id: number) => ["behavior", "detail", id] as const,
 };
@@ -71,5 +66,14 @@ export function useUpdateDetection() {
       void qc.invalidateQueries({ queryKey: ["behavior", "list"] });
       void qc.invalidateQueries({ queryKey: behaviorKeys.summary });
     },
+  });
+}
+
+/** How the Sentinel X sensor on each device says it is doing. Refreshed every minute: a stopped sensor is news. */
+export function useSensors() {
+  return useQuery({
+    queryKey: behaviorKeys.sensors,
+    queryFn: () => api.get<SensorOut[]>("/api/behavior/sensors"),
+    refetchInterval: 60_000,
   });
 }

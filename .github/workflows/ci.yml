@@ -4,6 +4,10 @@ on:
   push:
   pull_request:
 
+# Read-only: nothing in this workflow publishes, comments or writes to the repository.
+permissions:
+  contents: read
+
 jobs:
   python:
     strategy:
@@ -12,12 +16,21 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
       - run: uv python install 3.12
       - run: uv sync --locked
-      - run: uv run ruff check packages
-      - run: uv run pytest --junitxml=report.xml
+      - run: uv run ruff check packages scripts
+      - run: uv run mypy packages/core/src packages/detect/src packages/agent/src packages/server/src
+      - run: uv run pytest --junitxml=report.xml --cov=packages --cov-report=term-missing:skip-covered --cov-report=xml
+      - name: Coverage summary
+        if: always() && hashFiles('coverage.xml') != ''
+        shell: bash
+        run: |
+          echo '### Python coverage' >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          uv run coverage report --skip-covered --sort=cover | tail -n 40 >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
       - name: Report failures as annotations
         if: failure()
         run: uv run python scripts/ci_annotate.py report.xml
@@ -28,12 +41,33 @@ jobs:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
+      - run: npm run lint
       - run: npm test
       - run: npm run build
+
+  audit:
+    # Known-vulnerability check on what Sentinel ships. Fails the build so a vulnerable pin is never merged quietly.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Python dependencies (pip-audit)
+        run: |
+          uv export --locked --no-hashes --no-emit-workspace --no-dev -o requirements-audit.txt
+          uvx pip-audit -r requirements-audit.txt --no-deps --disable-pip
+      - name: Dashboard runtime dependencies (npm audit)
+        working-directory: web
+        run: npm audit --omit=dev
+      - name: Dashboard build tooling, high severity and above
+        working-directory: web
+        run: npm audit --audit-level=high

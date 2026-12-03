@@ -14,6 +14,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from sentinel_core.checks import AgentState
+from sentinel_core.local_secrets import NoCredentialStore, credential_store, make_private_dir, write_private_text
 
 log = logging.getLogger(__name__)
 
@@ -28,8 +29,7 @@ def agent_home() -> Path:
         base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "Sentinel" / "agent"
     else:
         base = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "sentinel-agent"
-    base.mkdir(parents=True, exist_ok=True)
-    return base
+    return make_private_dir(base)  # holds the device token fallback and log cursors: owner-only
 
 
 @dataclass
@@ -44,6 +44,15 @@ class AgentConfig:
     project_paths: list[str] = field(default_factory=list)
     # Sentinel X: when on, the run loop reads Sysmon telemetry each cycle and ships detections (off by default).
     telemetry_enabled: bool = False
+    # Sentinel X: folders of Sigma rules to run alongside the built-in ones, and the lowest level to import.
+    sigma_rule_paths: list[str] = field(default_factory=list)
+    sigma_min_level: str = "high"
+    # Sentinel X: detections you have decided not to be told about. Each entry names a program (full path)
+    # or a folder, optionally one rule, and must give a reason. See sentinel_detect.suppression.Suppression.
+    suppressions: list[dict[str, Any]] = field(default_factory=list)
+    # Sentinel X: also learn which programs start which on this device and report a code runner started by
+    # something that has never started it here. Off by default: it is noisy until it has learned the device.
+    baseline_enabled: bool = False
 
     @classmethod
     def load(cls) -> AgentConfig:
@@ -82,30 +91,27 @@ def _token_file() -> Path:
 def store_token(server_url: str, token: str) -> str:
     """Store the device token in the OS credential store; fall back to a private file."""
     try:
-        import keyring
-
-        keyring.set_password(KEYRING_SERVICE, server_url, token)
+        credential_store().set_password(KEYRING_SERVICE, server_url, token)
         with contextlib.suppress(FileNotFoundError):
             _token_file().unlink()
         return "credential store"
-    except Exception as exc:  # keyring backends vary; headless Linux often has none
+    except Exception as exc:  # no store (headless Linux), or the store refused the write
         log.warning("credential store unavailable (%s); using a private file", exc)
         path = _token_file()
-        path.write_text(token, encoding="utf-8")
-        with contextlib.suppress(OSError):
-            os.chmod(path, 0o600)
+        write_private_text(path, token)
         return str(path)
 
 
 def load_token(server_url: str) -> str | None:
+    """Read the device token. Never consults keyring's user configuration (see ``sentinel_core.local_secrets``)."""
     try:
-        import keyring
-
-        token = keyring.get_password(KEYRING_SERVICE, server_url)
+        token = credential_store().get_password(KEYRING_SERVICE, server_url)
         if token:
             return token
-    except Exception:  # noqa: S110 - fall through to the file fallback
+    except NoCredentialStore:
         pass
+    except Exception as exc:
+        log.warning("credential store could not be read (%s); trying the private file", exc)
     path = _token_file()
     if path.exists():
         return path.read_text(encoding="utf-8").strip() or None

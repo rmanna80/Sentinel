@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 from pathlib import Path
+from typing import Any
+
+from sentinel_core.local_secrets import NoCredentialStore, credential_store, write_private_text
 
 from ..config import get_settings
 
@@ -30,32 +32,31 @@ def _read_fallback() -> dict[str, str]:
 def _write_fallback(data: dict[str, str]) -> None:
     p = _fallback_path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(data), encoding="utf-8")
+    write_private_text(p, json.dumps(data))  # owner-only from the moment it exists
+
+
+def _store() -> Any | None:
+    """The OS credential store, or None. Chosen by Sentinel, never by keyring's user configuration."""
+    if backend_name() == "file":
+        return None
     try:
-        os.chmod(p, 0o600)
-    except OSError:
-        pass
+        return credential_store()
+    except NoCredentialStore:
+        return None
 
 
 def backend_name() -> str:
     try:
-        import keyring
-
-        kr = keyring.get_keyring()
-        name = type(kr).__name__
-        if "fail" in name.lower() or "null" in name.lower():
-            return "file"
-        return name
-    except Exception:
+        return type(credential_store()).__name__
+    except NoCredentialStore:
         return "file"
 
 
 def set_secret(name: str, value: str) -> str:
-    if backend_name() != "file":
+    store = _store()
+    if store is not None:
         try:
-            import keyring
-
-            keyring.set_password(SERVICE, name, value)
+            store.set_password(SERVICE, name, value)
             data = _read_fallback()
             if data.pop(name, None) is not None:
                 _write_fallback(data)
@@ -69,26 +70,24 @@ def set_secret(name: str, value: str) -> str:
 
 
 def get_secret(name: str) -> str | None:
-    if backend_name() != "file":
+    store = _store()
+    if store is not None:
         try:
-            import keyring
-
-            v = keyring.get_password(SERVICE, name)
+            v = store.get_password(SERVICE, name)
             if v:
                 return v
-        except Exception:  # noqa: S110
-            pass
+        except Exception as exc:
+            log.warning("credential store read failed (%s); trying the private file", exc)
     return _read_fallback().get(name)
 
 
 def delete_secret(name: str) -> None:
-    if backend_name() != "file":
+    store = _store()
+    if store is not None:
         try:
-            import keyring
-
-            keyring.delete_password(SERVICE, name)
-        except Exception:  # noqa: S110
-            pass
+            store.delete_password(SERVICE, name)
+        except Exception as exc:  # deleting something that is not there is not an error worth surfacing
+            log.debug("credential store delete: %s", exc)
     data = _read_fallback()
     if data.pop(name, None) is not None:
         _write_fallback(data)

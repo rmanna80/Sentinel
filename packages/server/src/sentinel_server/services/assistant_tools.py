@@ -15,7 +15,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy import Engine, String, case, cast, func, or_, select
@@ -25,6 +25,7 @@ from ..config import get_settings
 from ..models import (
     Alert,
     AlertEventLink,
+    BehaviorDetection,
     CheckRun,
     Device,
     EvidenceRecord,
@@ -268,6 +269,11 @@ class ListAlertsArgs(_Args):
     limit: int = Field(20, ge=1, le=50)
 
 
+class ListDetectionsArgs(_Args):
+    status: Literal["open", "all", "new", "acknowledged", "dismissed"] = "open"
+    limit: int = Field(10, ge=1, le=30)
+
+
 class SearchLogsArgs(_Args):
     q: str | None = Field(None, max_length=200)
     action: str | None = Field(None, max_length=64)
@@ -376,6 +382,59 @@ def tool_list_alerts(db: Session, a: ListAlertsArgs) -> dict[str, Any]:
     names = _names(db)
     return {"total": total, "returned": min(total, a.limit), "items": [_alert_brief(x, names) for x in rows],
             "note": "kind=heuristic means suspicious activity that is not confirmed; kind=verified is a direct detection."}
+
+
+def _detection_brief(d: BehaviorDetection, names: dict[int, str]) -> dict[str, Any]:
+    return {
+        "cite_as": f"[detection:{d.id}]", "id": d.id, "title": d.title, "summary": d.summary, "severity": d.severity,
+        "confidence": d.confidence, "status": d.status, "rule_id": d.rule_id, "techniques": list(d.technique_ids or []),
+        "device_id": d.device_id, "device": names.get(d.device_id) if d.device_id else None, "host": d.host,
+        "first_seen": _iso(d.first_ts), "last_seen": _iso(d.last_ts), "times_seen": d.count,
+    }
+
+
+def tool_list_detections(db: Session, a: ListDetectionsArgs) -> dict[str, Any]:
+    q = select(BehaviorDetection)
+    if a.status == "open":
+        q = q.where(BehaviorDetection.status != "dismissed")
+    elif a.status != "all":
+        q = q.where(BehaviorDetection.status == a.status)
+    total = db.execute(select(func.count()).select_from(q.subquery())).scalar_one()
+    rows = db.execute(q.order_by(BehaviorDetection.last_ts.desc(), BehaviorDetection.id.desc()).limit(a.limit)).scalars()
+    names = _names(db)
+    return {"total": total, "returned": min(total, a.limit), "items": [_detection_brief(d, names) for d in rows],
+            "note": "Behavioural detections are heuristic: a sequence of actions that merits investigation, not "
+                    "proof of compromise. Each ran on the device; only the triggering events were kept."}
+
+
+def tool_get_detection(db: Session, a: IdArgs) -> dict[str, Any]:
+    d = db.get(BehaviorDetection, a.id)
+    if d is None:
+        raise ToolError(f"There is no behavioural detection with id {a.id}.")
+    data = _detection_brief(d, _names(db))
+    # Program paths and command lines are written by whoever ran them. They stay inside the untrusted wrapper,
+    # shortened: enough to explain what happened, not enough to be a place to hide instructions.
+    events = [{"kind": e.get("kind"), "time": e.get("ts"), "program": _short(e.get("image"), 200),
+               "command_line": _short(e.get("command_line"), 300), "parent_program": _short(e.get("parent_image"), 200),
+               "destination": (f"{e.get('dest_ip')}:{e.get('dest_port')}" if e.get("dest_ip") else None),
+               "registry": _short(e.get("registry_path"), 200), "file": _short(e.get("file_path"), 200),
+               "target_program": _short(e.get("target_image"), 200)}
+              for e in (d.events or [])[:8] if isinstance(e, dict)]
+    tree = [{"program": _short(p.get("image"), 200), "command_line": _short(p.get("command_line"), 200),
+             "user": _short(p.get("user"), 80)} for p in (d.process_tree or [])[:8] if isinstance(p, dict)]
+    data.update({
+        "explanation": _short(d.explanation, 1_500),
+        "triggering_events": [{k: v for k, v in e.items() if v is not None} for e in events],
+        "events_total": len(d.events or []),
+        "process_ancestry_nearest_first": [{k: v for k, v in p.items() if v is not None} for p in tree],
+    })
+    return data
+
+
+def _short(value: Any, limit: int) -> str | None:
+    if not isinstance(value, str) or not value:
+        return None
+    return value if len(value) <= limit else value[:limit] + " ... [cut]"
 
 
 def tool_get_alert(db: Session, a: IdArgs) -> dict[str, Any]:
@@ -510,18 +569,26 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
     Tool("get_overview", "Fleet and per-device posture: score (or Incomplete), coverage, threat level, open finding "
          "counts, open alerts and the latest scans.", _obj(), NoArgs, tool_get_overview),
     Tool("list_findings", "List findings (weaknesses found by checks or by vulnerability matching), most severe first.",
-         _obj({"status": {"type": "string", "enum": list(FindingStatusArg.__args__),
+         _obj({"status": {"type": "string", "enum": list(get_args(FindingStatusArg)),
                           "description": "open (default), all, or one status"},
-               "severity": {"type": "string", "enum": list(SeverityArg.__args__)},
+               "severity": {"type": "string", "enum": list(get_args(SeverityArg))},
                "limit": _LIMIT}), ListFindingsArgs, tool_list_findings),
     Tool("get_finding", "One finding in full: impact, remediation advice, vulnerability details, history and up to 3 "
          "evidence excerpts.", _obj({"id": _ID}, ["id"]), IdArgs, tool_get_finding),
     Tool("list_alerts", "List detection alerts from log analysis. kind=heuristic means suspicious but unconfirmed.",
-         _obj({"status": {"type": "string", "enum": list(AlertStatusArg.__args__),
+         _obj({"status": {"type": "string", "enum": list(get_args(AlertStatusArg)),
                           "description": "open (default), all, or one status"}, "limit": _LIMIT}),
          ListAlertsArgs, tool_list_alerts),
     Tool("get_alert", "One alert with description, evidence, investigation steps and up to 20 linked log events.",
          _obj({"id": _ID}, ["id"]), IdArgs, tool_get_alert),
+    Tool("list_detections", "List behavioural detections from Sentinel X (suspicious sequences of process, network, "
+         "registry and file activity on a device), newest first. Heuristic, not confirmed.",
+         _obj({"status": {"type": "string", "enum": ["open", "all", "new", "acknowledged", "dismissed"],
+                          "description": "open (default: everything not dismissed), all, or one status"},
+               "limit": {"type": "integer", "minimum": 1, "maximum": 30}}),
+         ListDetectionsArgs, tool_list_detections),
+    Tool("get_detection", "One behavioural detection: why it fired, the triggering events and the process ancestry.",
+         _obj({"id": _ID}, ["id"]), IdArgs, tool_get_detection),
     Tool("search_logs", "Search stored log events by text (message, user, process, source IP, event id) and/or by "
          "normalized action such as logon_failed, newest first.",
          _obj({"q": {"type": "string", "description": "text to look for"},
@@ -583,15 +650,38 @@ def safe_tool_name(name: Any) -> str:
     return re.sub(r"[^A-Za-z0-9_.\-]", "_", str(name))[:64] or "unknown"
 
 
-def wrap_tool_result(name: Any, result: Any) -> str:
-    """JSON (capped at MAX_RESULT_CHARS) inside the untrusted-data wrapper.
+def cited_records(result: Any, _depth: int = 0) -> set[tuple[str, str]]:
+    """The records a tool result actually contains, read from its ``cite_as`` fields.
+
+    Only the structured fields count. Free text inside a result (a finding's title, a log line) can be written
+    by an attacker and may contain something shaped like a citation; it is never read here.
+    """
+    found: set[tuple[str, str]] = set()
+    if _depth > 12:
+        return found
+    if isinstance(result, dict):
+        for key, value in result.items():
+            if isinstance(key, str) and key.endswith("cite_as") and isinstance(value, str):
+                found.update((kind, ident.lower()) for kind, ident in extract_citations(value))
+            else:
+                found |= cited_records(value, _depth + 1)
+    elif isinstance(result, list):
+        for item in result:
+            found |= cited_records(item, _depth + 1)
+    return found
+
+
+def wrap_tool_result(name: Any, result: Any, limit: int = 0) -> str:
+    """JSON (capped at ``limit``, at most MAX_RESULT_CHARS) inside the untrusted-data wrapper.
 
     ``<``, ``>`` and ``&`` are emitted as JSON unicode escapes, so text inside the data can never
     close the wrapper tag or open a fake one.
     """
     body = json.dumps(result, default=str, ensure_ascii=False, sort_keys=False)
-    if len(body) > MAX_RESULT_CHARS:
-        body = body[:MAX_RESULT_CHARS] + f" ... [truncated: {len(body) - MAX_RESULT_CHARS} more characters]"
+    cap = min(limit, MAX_RESULT_CHARS) if limit > 0 else MAX_RESULT_CHARS
+    if len(body) > cap:
+        body = (body[:cap] + f" ... [truncated: {len(body) - cap} more characters; ask a narrower question or "
+                             "use a smaller limit to see the rest]")
     body = body.replace("&", "\\u0026").replace("<", "\\u003c").replace(">", "\\u003e")
     return f'<tool_result name="{safe_tool_name(name)}"> {UNTRUSTED_NOTICE} {body} </tool_result>'
 
@@ -599,8 +689,8 @@ def wrap_tool_result(name: Any, result: Any) -> str:
 # =========================================================================== citations
 
 
-CITATION_TYPES = ("finding", "alert", "scan", "event", "vuln")
-_CITE_BLOCK = re.compile(r"\[\s*((?:finding|alert|scan|event|vuln)\s*:[^\[\]\n]{1,300})\]", re.IGNORECASE)
+CITATION_TYPES = ("finding", "alert", "scan", "event", "vuln", "detection")
+_CITE_BLOCK = re.compile(r"\[\s*((?:finding|alert|scan|event|vuln|detection)\s*:[^\[\]\n]{1,300})\]", re.IGNORECASE)
 
 
 def extract_citations(text: str) -> list[tuple[str, str]]:
@@ -631,10 +721,11 @@ def extract_citations(text: str) -> list[tuple[str, str]]:
 
 
 def citation_exists(db: Session, kind: str, ident: str) -> bool:
-    if kind in ("finding", "alert", "scan", "event"):
+    if kind in ("finding", "alert", "scan", "event", "detection"):
         if not ident.isdigit() or len(ident) > 18:
             return False
-        model = {"finding": FindingRecord, "alert": Alert, "scan": Scan, "event": LogEventRecord}[kind]
+        model = {"finding": FindingRecord, "alert": Alert, "scan": Scan, "event": LogEventRecord,
+                 "detection": BehaviorDetection}[kind]
         return db.get(model, int(ident)) is not None
     if kind == "vuln":
         conds = [VulnRecord.vuln_id == ident, func.upper(VulnRecord.cve_id) == ident.upper()]
@@ -647,8 +738,107 @@ def citation_exists(db: Session, kind: str, ident: str) -> bool:
     return False
 
 
-def check_citations(db: Session, text: str) -> list[dict[str, Any]]:
-    return [{"type": k, "id": i, "valid": citation_exists(db, k, i)} for k, i in extract_citations(text)]
+def check_citations(db: Session, text: str,
+                    retrieved: set[tuple[str, str]] | None = None) -> list[dict[str, Any]]:
+    """Each citation in an answer: does the record exist, and did the assistant actually read it?
+
+    ``valid`` means the record exists. ``retrieved`` means a tool returned it in this conversation, so the
+    sentence could be based on it. A record that exists but was never read proves nothing about the sentence
+    that cites it: any real ID would "validate" any claim. When ``retrieved`` is not given (old callers) the
+    field is omitted.
+    """
+    out = []
+    for kind, ident in extract_citations(text):
+        row: dict[str, Any] = {"type": kind, "id": ident, "valid": citation_exists(db, kind, ident)}
+        if retrieved is not None:
+            row["retrieved"] = (kind, ident.lower()) in retrieved
+        out.append(row)
+    return out
+
+
+# Wording that tells the reader there is nothing to do. Compared with the stored findings after the answer.
+_ALL_CLEAR = re.compile(
+    r"\ball[- ]clear\b|\bnothing (?:needs|requires|to) (?:your )?(?:attention|action|worry|fix)\b|"
+    r"\bno (?:open |outstanding |known |security )?(?:issues|findings|problems|threats|vulnerabilities|alerts)\b"
+    r"(?! (?:were|was) (?:returned|found) (?:for|by|in|matching))|"
+    r"\b(?:everything|all devices?|your (?:devices?|system|computer|network)) (?:is|are|looks?|appears?|seems?) "
+    r"(?:fine|good|ok|okay|secure|safe|clean|healthy)\b|\bfully (?:secure|protected|patched)\b", re.IGNORECASE)
+
+
+def all_clear_contradiction(db: Session, text: str) -> dict[str, int] | None:
+    """If an answer says there is nothing to worry about while serious findings are open, return the counts.
+
+    This is the one outcome a wrong or manipulated answer can still produce that matters most: a false
+    all-clear. The check is deterministic and errs toward speaking up; it never edits the model's words.
+    """
+    if not _ALL_CLEAR.search(text):
+        return None
+    from .findings import OPEN
+
+    rows = db.execute(select(FindingRecord.severity, func.count(FindingRecord.id))
+                      .where(FindingRecord.status.in_(OPEN)).group_by(FindingRecord.severity)).all()
+    counts = {str(sev): int(n) for sev, n in rows}
+    serious = counts.get("critical", 0) + counts.get("high", 0)
+    if serious == 0:
+        return None
+    return {"critical": counts.get("critical", 0), "high": counts.get("high", 0), "open": sum(counts.values())}
+
+
+# A severity is only read as a claim when the word sits next to "severity" - "high" alone is ordinary prose.
+_SEVERITY_WORDS = "critical|high|medium|low|info|informational"
+_SEVERITY_CLAIM = re.compile(
+    rf"\b({_SEVERITY_WORDS})[- ]severity\b|\bseverity\W{{0,12}}(?:is|of|was|:)?\W{{0,6}}({_SEVERITY_WORDS})\b",
+    re.IGNORECASE)
+_STATUS_WORDS = ("new", "open", "confirmed", "reopened", "acknowledged", "investigating", "in progress",
+                 "resolved", "fixed", "closed",
+                 "false positive", "accepted", "accepted risk", "suppressed")
+_STATUS_CLAIM = re.compile(
+    r"\bstatus\W{0,12}(?:is|of|was|:)?\W{0,6}(" + "|".join(_STATUS_WORDS) + r")\b"
+    r"|\b(?:is|was|been|marked(?: as)?)\s+(resolved|fixed|closed|acknowledged)\b", re.IGNORECASE)
+_STATUS_ALIASES = {"fixed": "resolved", "in progress": "in_progress", "false positive": "false_positive",
+                   "accepted risk": "accepted_risk", "informational": "info"}
+
+
+def _canonical(word: str) -> str:
+    word = " ".join(word.lower().split())
+    return _STATUS_ALIASES.get(word, word.replace(" ", "_"))
+
+
+def check_claims(db: Session, text: str) -> list[dict[str, Any]]:
+    """Compare what an answer says about a cited finding or alert with what is stored.
+
+    ``check_citations`` proves a cited record exists; this checks the sentence around it. It is deliberately
+    narrow, because a wrong correction is worse than none: a line is only examined when it cites findings or
+    alerts, a stated value counts as wrong only when it is true of none of the records cited on that line, and
+    only an explicit "<word> severity" / "severity: <word>" / "status is <word>" phrase
+    counts as a claim. A mismatch means the model stated a severity or status the record does not have.
+    """
+    out: list[dict[str, Any]] = []
+    seen: set[tuple[str, str, str]] = set()
+    for line in re.split(r"\n+|(?<=[.!?])\s+(?=[A-Z\[])", text):
+        cited = [(k, i) for k, i in extract_citations(line) if k in ("finding", "alert") and i.isdigit() and len(i) <= 18]
+        if not cited or len(cited) > 6:
+            continue
+        records = [(k, i, db.get(FindingRecord if k == "finding" else Alert, int(i))) for k, i in cited]
+        if any(r is None for _, _, r in records):
+            continue  # one of them is unknown, so its value could be the one the sentence states: ambiguous
+        claims = [("severity", m.group(1) or m.group(2)) for m in _SEVERITY_CLAIM.finditer(line)]
+        claims += [("status", m.group(1) or m.group(2)) for m in _STATUS_CLAIM.finditer(line)]
+        for field, said in claims:
+            if field == "status" and _canonical(said) in ("open", "closed"):
+                continue  # everyday words, not one of the stored status values
+            actuals = [str(getattr(r, field) or "").lower() for _, _, r in records]
+            # With several records on one line, the sentence may give each its own value ("[1] is high and [2]
+            # is low"), so a word is only a mismatch when it is true of none of them.
+            if _canonical(said) in actuals:
+                continue
+            for (kind, ident, _), actual in zip(records, actuals, strict=True):
+                key = (kind, ident, field)
+                if not actual or key in seen:
+                    continue
+                seen.add(key)
+                out.append({"type": kind, "id": ident, "claim": field, "said": said.lower(), "actual": actual})
+    return out
 
 
 # =========================================================================== CVSS (deterministic, no scoring)
@@ -1025,7 +1215,8 @@ def explain_finding(db: Session, f: FindingRecord) -> dict[str, Any]:
 
 
 __all__ = [
-    "MAX_RESULT_CHARS", "SCORE_FORMULA", "TOOLS", "check_citations", "explain_cvss_vector", "explain_finding",
-    "extract_citations", "latest_posture_scan", "ollama_tool_definitions", "read_only_session", "run_tool",
-    "summarize_scan", "wrap_tool_result",
+    "MAX_RESULT_CHARS", "SCORE_FORMULA", "TOOLS", "all_clear_contradiction", "check_citations", "check_claims",
+    "cited_records", "explain_cvss_vector",
+    "explain_finding", "extract_citations", "latest_posture_scan", "ollama_tool_definitions", "read_only_session",
+    "run_tool", "summarize_scan", "wrap_tool_result",
 ]

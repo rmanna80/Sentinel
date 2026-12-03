@@ -17,6 +17,10 @@ export interface ScoreCardProps {
   scoreBasis: string;
   /** Fraction of applicable checks that must complete before a score is shown (server default 0.75). */
   minCoverage?: number;
+  /** True when the last finished posture scan is too old to stand as a current score. */
+  stale?: boolean;
+  /** Plain-language limits on what the number covers, written by the server. */
+  caveats?: string[];
 }
 
 /**
@@ -29,12 +33,15 @@ export function ScoreCard(props: ScoreCardProps) {
   const [open, { toggle }] = useDisclosure(false);
   const basisId = useId();
   const incomplete = score === null;
+  const caveats = props.caveats ?? [];
   const covPct = coverage === null ? 0 : Math.max(0, Math.min(1, coverage)) * 100;
   const threat = asSeverity(threatLevel);
 
   let reason: string;
   if (checksApplicable === 0) {
     reason = "No posture scan has finished yet, so there is nothing to score. Run a full or posture scan.";
+  } else if (incomplete && props.stale) {
+    reason = caveats[0] ?? "The last posture scan is too old to stand as a current score. Run a full or posture scan.";
   } else if (incomplete) {
     reason = `Only ${checksCompleted} of ${checksApplicable} applicable checks completed (${formatPercent(coverage)}). A score needs at least ${formatPercent(minCoverage)}.`;
   } else {
@@ -66,6 +73,15 @@ export function ScoreCard(props: ScoreCardProps) {
         )}
       </div>
       <Text className={classes.reason}>{reason}</Text>
+      {caveats.filter((c) => c !== reason).length > 0 ? (
+        <ul className={classes.caveats} aria-label="Limits of this score">
+          {caveats
+            .filter((c) => c !== reason)
+            .map((c) => (
+              <li key={c}>{c}</li>
+            ))}
+        </ul>
+      ) : null}
 
       <div className={classes.coverage}>
         <div className={classes.coverageLabel}>
@@ -107,7 +123,7 @@ export function ScoreCard(props: ScoreCardProps) {
       <Collapse expanded={open} id={basisId}>
         <Text className={classes.basis}>
           {scoreBasis}
-          {incomplete && checksApplicable > 0 ? (
+          {incomplete && checksApplicable > 0 && !props.stale ? (
             <> The open findings alone would give {props.rawScore}; that number isn't shown as the score because too few checks ran to trust it.</>
           ) : null}
         </Text>

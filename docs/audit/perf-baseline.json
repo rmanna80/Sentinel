@@ -1,0 +1,198 @@
+{
+  "machine": {
+    "platform": "Linux-6.18.44-fc-v1157-x86_64-with-glibc2.39",
+    "python": "3.12.3",
+    "cpu_count": 2,
+    "memory_gb": 8.4
+  },
+  "startup": {
+    "first_start_s": 1.67,
+    "later_start_s": 1.59,
+    "runs": 3
+  },
+  "engine": {
+    "benign_stream": {
+      "events": 100000.0,
+      "seconds": 1.0109,
+      "events_per_second": 98921.6,
+      "per_event_us": 10.11,
+      "process_tree_size": 500.0
+    },
+    "corpus_stream": {
+      "events": 100000,
+      "events_per_second": 12528.8,
+      "detections": 6319,
+      "peak_traced_mb": 16.6,
+      "process_tree_size": 5225,
+      "note": "includes per-event model_copy and tracemalloc overhead"
+    }
+  },
+  "agent_scan": {
+    "fixture_full_scan": {
+      "wall_s": 3.07,
+      "cpu_s": 0.21,
+      "peak_rss_mb": 41.0,
+      "exit_code": 0
+    },
+    "live_posture_scan_this_machine": {
+      "wall_s": 2.05,
+      "cpu_s": 0.22,
+      "peak_rss_mb": 42.6,
+      "exit_code": 0
+    }
+  },
+  "agent_idle": {
+    "seconds": 60,
+    "poll_interval_s": 5,
+    "agent_cpu_percent_of_one_core": {
+      "mean": 0.03,
+      "max": 0.5
+    },
+    "agent_rss_mb": {
+      "mean": 53.2,
+      "max": 53.24
+    },
+    "server_cpu_percent_of_one_core": {
+      "mean": 0.38,
+      "max": 1.5
+    },
+    "server_rss_mb": {
+      "mean": 120.22,
+      "max": 120.64
+    }
+  },
+  "api": {
+    "fixture_scan_s": 0.48,
+    "scan_status": "completed",
+    "findings_after_scan": 10,
+    "detections_seeded": 1000,
+    "detection_post_batch_of_50": {
+      "p50_ms": 79.49,
+      "p95_ms": 100.25,
+      "max_ms": 103.47,
+      "n": 20
+    },
+    "database_bytes": 7907448,
+    "get": {
+      "/api/health": {
+        "p50_ms": 2.89,
+        "p95_ms": 3.99,
+        "max_ms": 121.88,
+        "n": 100,
+        "status": 200
+      },
+      "/api/auth/state": {
+        "p50_ms": 4.38,
+        "p95_ms": 7.26,
+        "max_ms": 9.84,
+        "n": 100,
+        "status": 200
+      },
+      "/api/dashboard/overview": {
+        "p50_ms": 17.19,
+        "p95_ms": 34.19,
+        "max_ms": 125.83,
+        "n": 100,
+        "status": 200
+      },
+      "/api/devices": {
+        "p50_ms": 7.8,
+        "p95_ms": 11.42,
+        "max_ms": 14.66,
+        "n": 100,
+        "status": 200
+      },
+      "/api/scans": {
+        "p50_ms": 5.23,
+        "p95_ms": 7.95,
+        "max_ms": 11.09,
+        "n": 100,
+        "status": 200
+      },
+      "/api/findings": {
+        "p50_ms": 6.2,
+        "p95_ms": 11.18,
+        "max_ms": 13.11,
+        "n": 100,
+        "status": 200
+      },
+      "/api/software": {
+        "p50_ms": 5.91,
+        "p95_ms": 7.47,
+        "max_ms": 9.66,
+        "n": 100,
+        "status": 200
+      },
+      "/api/vulnerabilities/summary": {
+        "p50_ms": 6.8,
+        "p95_ms": 8.98,
+        "max_ms": 20.88,
+        "n": 100,
+        "status": 200
+      },
+      "/api/behavior/detections": {
+        "p50_ms": 8.33,
+        "p95_ms": 10.45,
+        "max_ms": 13.35,
+        "n": 100,
+        "status": 200
+      },
+      "/api/behavior/summary": {
+        "p50_ms": 8.65,
+        "p95_ms": 12.0,
+        "max_ms": 18.93,
+        "n": 100,
+        "status": 200
+      },
+      "/api/alerts": {
+        "p50_ms": 6.29,
+        "p95_ms": 7.83,
+        "max_ms": 10.97,
+        "n": 100,
+        "status": 200
+      },
+      "/api/incidents": {
+        "p50_ms": 4.85,
+        "p95_ms": 6.69,
+        "max_ms": 126.54,
+        "n": 100,
+        "status": 200
+      },
+      "/api/logs": {
+        "p50_ms": 6.17,
+        "p95_ms": 7.99,
+        "max_ms": 24.3,
+        "n": 100,
+        "status": 200
+      },
+      "/api/analytics": {
+        "p50_ms": 9.69,
+        "p95_ms": 16.14,
+        "max_ms": 32.37,
+        "n": 100,
+        "status": 200
+      },
+      "/api/notifications": {
+        "p50_ms": 5.99,
+        "p95_ms": 8.26,
+        "max_ms": 10.26,
+        "n": 100,
+        "status": 200
+      },
+      "/api/audit": {
+        "p50_ms": 6.47,
+        "p95_ms": 7.71,
+        "max_ms": 11.8,
+        "n": 100,
+        "status": 200
+      },
+      "/api/checks": {
+        "p50_ms": 6.85,
+        "p95_ms": 10.48,
+        "max_ms": 13.99,
+        "n": 100,
+        "status": 200
+      }
+    }
+  }
+}

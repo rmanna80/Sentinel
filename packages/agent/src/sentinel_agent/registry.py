@@ -38,6 +38,11 @@ class CheckRegistry:
     def get(self, check_id: str) -> Check | None:
         return self._checks.get(check_id)
 
+    def without_profiles(self, profiles: Iterable[str]) -> CheckRegistry:
+        """A registry that leaves out every check belonging to one of ``profiles``."""
+        excluded = set(profiles)
+        return CheckRegistry(type(c) for c in self._checks.values() if not (type(c).profiles & excluded))
+
     def descriptors(self) -> list[CheckDescriptor]:
         return [type(c).descriptor() for c in self._checks.values()]
 

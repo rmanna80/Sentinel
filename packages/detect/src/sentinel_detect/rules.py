@@ -17,7 +17,9 @@ tractable (the process tree, the windowed state, lineage attribution) is the reu
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -42,6 +44,9 @@ OFFICE_APPS = frozenset({
     "winword.exe", "excel.exe", "powerpnt.exe", "outlook.exe",
     "msaccess.exe", "mspub.exe", "onenote.exe", "visio.exe",
 })
+# What a document should never start: shells, script hosts, and the Windows tools used to run code for them.
+OFFICE_CHILD_WATCHLIST = INTERPRETERS | LOLBINS | frozenset({"wmic.exe", "bash.exe", "wsl.exe"})
+_WATCHED_NAMES = OFFICE_CHILD_WATCHLIST
 # Substrings (normalised, forward-slash, lower-case) that mark a user-writable staging location.
 SUSPICIOUS_PATH_MARKERS = (
     "/appdata/local/temp/", "/windows/temp/", "/temp/", "/downloads/",
@@ -55,6 +60,19 @@ def _norm(path: str | None) -> str:
 
 def _is_interpreter(image: str | None) -> bool:
     return _basename(image) in INTERPRETERS
+
+
+def _true_name(event: TelemetryEvent) -> str:
+    """The program's name, seeing through a rename.
+
+    A Windows executable carries the name it was built with (``OriginalFileName``) inside the file, and Sysmon
+    reports it. Copying powershell.exe to ps.exe changes the path and nothing else, so when that embedded
+    name is a program these rules care about, it wins over the file name.
+    """
+    original = event.details.get("original_file_name")
+    if isinstance(original, str) and original.lower() in _WATCHED_NAMES:
+        return original.lower()
+    return _basename(event.image)
 
 
 def _is_office(image: str | None) -> bool:
@@ -79,13 +97,14 @@ def _is_external_ip(ip: str | None) -> bool:
 def _is_outbound_external(event: TelemetryEvent) -> bool:
     return (
         event.kind is EventKind.NETWORK_CONNECT
-        and (event.direction or "outbound") == "outbound"
+        and (event.direction or "outbound").lower() == "outbound"
         and _is_external_ip(event.dest_ip)
     )
 
 
 # Autorun locations. A write here means "run this again automatically" — persistence.
-_AUTORUN_MARKERS = ("/currentversion/run", "/currentversion/runonce", "/currentversion/policies/explorer/run")
+# The key must BE one of these (or a value under it): ...\RunNotification and ...\RunMRU start nothing.
+_AUTORUN_KEY = re.compile(r"/currentversion/(?:run|runonce|runonceex|runservices|policies/explorer/run)(?:/|$)")
 _WINLOGON_MARKER = "/currentversion/winlogon"
 _WINLOGON_VALUES = frozenset({"shell", "userinit"})
 
@@ -94,7 +113,7 @@ def _is_autorun(event: TelemetryEvent) -> bool:
     if event.kind is not EventKind.REGISTRY_SET:
         return False
     path = _norm(event.registry_path)
-    if any(marker in path for marker in _AUTORUN_MARKERS):
+    if _AUTORUN_KEY.search(path):
         return True
     return _WINLOGON_MARKER in path and (event.registry_value or "").lower() in _WINLOGON_VALUES
 
@@ -132,9 +151,24 @@ def _disabled(raw: object) -> bool:
 
 def _as_int(raw: object) -> int | None:
     try:
-        return int(raw)  # type: ignore[arg-type]
+        return int(raw)  # type: ignore[call-overload]
     except (TypeError, ValueError):
         return None
+
+
+_CUT = " ... [cut short]"
+
+
+def _clip(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[: limit - len(_CUT)] + _CUT
+
+
+def _bounded_key(key: str, limit: int = 512) -> str:
+    """A dedup key within the model's limit. An over-long key keeps a readable prefix and ends in a digest of
+    the whole, so two different long keys stay different and the same one stays the same."""
+    if len(key) <= limit:
+        return key
+    return key[: limit - 65] + ":" + hashlib.sha256(key.encode("utf-8", "replace")).hexdigest()
 
 
 # --------------------------------------------------------------------------- rule base
@@ -154,18 +188,25 @@ class Rule:
         self, *, tree: ProcessTree, events: list[TelemetryEvent], primary_guid: str,
         summary: str, explanation: str, dedup_key: str,
         severity: Severity | None = None, confidence: Confidence | None = None,
+        technique_ids: tuple[str, ...] | None = None,
     ) -> Detection:
+        techniques = list(technique_ids if technique_ids is not None else self.technique_ids)
         times = [e.ts for e in events]
         guids: list[str] = []
         for g in [primary_guid, *(e.process_guid for e in events)]:
             if g and g not in guids:
                 guids.append(g)
         host = next((e.host for e in events if e.host), "")
+        # Rules build these strings from event fields (command lines, paths), which can be as long as the
+        # collector allows. A detection must still be constructible, so every one is brought within the
+        # model's limits here rather than trusting each rule to do it.
+        summary, explanation = _clip(summary, 1000), _clip(explanation, 8000)
+        dedup_key = _bounded_key(dedup_key)
         return Detection(
-            rule_id=self.id, title=self.title, summary=summary, explanation=explanation,
+            rule_id=self.id, title=_clip(self.title, 300), summary=summary, explanation=explanation,
             severity=severity or self.severity, confidence=confidence or self.confidence,
-            kind=FindingKind.HEURISTIC, technique_ids=list(self.technique_ids),
-            technique_names=attack.names(list(self.technique_ids)), host=host,
+            kind=FindingKind.HEURISTIC, technique_ids=techniques,
+            technique_names=attack.names(techniques), host=host,
             first_ts=min(times), last_ts=max(times), dedup_key=dedup_key,
             process_guids=guids[:50], events=events, process_tree=tree.snapshot(primary_guid),
         )
@@ -184,11 +225,14 @@ class OfficeSpawnsInterpreter(Rule):
     technique_ids = ("T1566", "T1204.002", "T1059")
 
     def observe(self, event: TelemetryEvent, tree: ProcessTree, emit: Emit) -> None:
-        if event.kind is not EventKind.PROCESS_CREATE or not _is_interpreter(event.image):
+        if event.kind is not EventKind.PROCESS_CREATE or not _is_office(event.parent_image):
             return
-        if not _is_office(event.parent_image):
+        child = _true_name(event)
+        if child not in OFFICE_CHILD_WATCHLIST:
             return
-        parent, child = _basename(event.parent_image), _basename(event.image)
+        parent = _basename(event.parent_image)
+        if child != _basename(event.image):
+            child = f"{child} (renamed to {_basename(event.image)})"
         summary = f"{parent} spawned {child}"
         explanation = (
             f"{parent} ({event.parent_image}) created {child} ({event.image}). Office applications open "
@@ -396,9 +440,14 @@ def _basename_reg(path: str | None) -> str:
 
 def default_rules() -> list[Rule]:
     """The rules the engine runs by default. Order is irrelevant; each keeps its own state."""
+    from .rules_linux import linux_rules  # imported here: these modules build on this one
+    from .rules_tradecraft import tradecraft_rules
+
     return [
         OfficeSpawnsInterpreter(),
         AutorunPersistence(),
         DefenseTamper(),
         SuspiciousExecChain(),
+        *tradecraft_rules(),
+        *linux_rules(),
     ]

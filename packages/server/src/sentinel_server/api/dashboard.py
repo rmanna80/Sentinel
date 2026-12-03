@@ -48,6 +48,8 @@ class Overview(BaseModel):
     raw_score: int
     coverage: float | None
     incomplete: bool
+    stale: bool = False
+    score_caveats: list[str] = []
     checks_completed: int
     checks_applicable: int
     threat_level: str
@@ -121,7 +123,7 @@ def overview(device_id: int | None = None, days: int = Query(30, ge=1, le=365),
     for s in db.execute(select(Scan).where(Scan.device_id.in_(ids), Scan.completed_at.is_not(None))
                         .order_by(Scan.completed_at.desc()).limit(5)).scalars():
         sev = "info" if s.status == "completed" else "medium"
-        recent.append(RecentEvent(kind="scan", ts=s.completed_at, severity=sev,  # type: ignore[arg-type]
+        recent.append(RecentEvent(kind="scan", ts=s.completed_at, severity=sev,
                                   title=f"{s.scan_type.title()} scan {s.status}", device_id=s.device_id,
                                   link=f"/scans/{s.id}"))
     recent.sort(key=lambda r: r.ts, reverse=True)
@@ -143,6 +145,7 @@ def overview(device_id: int | None = None, days: int = Query(30, ge=1, le=365),
 
     return Overview(
         score=posture.score, raw_score=posture.raw_score, coverage=posture.coverage, incomplete=posture.incomplete,
+        stale=posture.stale, score_caveats=posture.caveats,
         checks_completed=posture.checks_completed, checks_applicable=posture.checks_applicable,
         threat_level=posture.threat_level, open_findings=len(open_findings), unresolved_findings=unresolved,
         vulnerabilities=vulns, open_alerts=open_alerts, suspicious_events_24h=suspicious,

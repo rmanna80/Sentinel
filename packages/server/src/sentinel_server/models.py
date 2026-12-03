@@ -106,6 +106,10 @@ class Device(Base):
     last_seen_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     checks_catalog: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    # The Sentinel X sensor's last report about itself (see sentinel_core.telemetry.SensorStatus), and when
+    # the server received it. Null until a device with telemetry switched on reports.
+    sensor_status: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    sensor_status_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
 
 
 # =========================================================================== Phase 1: scans & findings
@@ -283,6 +287,24 @@ class AuditEntry(Base):
     detail: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     prev_hash: Mapped[str] = mapped_column(String(64))
     hash: Mapped[str] = mapped_column(String(64))
+    # HMAC made when the row was written, with a key that is not in the database. Only rows whose tag is valid
+    # are ever sealed, so a row inserted directly into the table is never chained or signed.
+    auth: Mapped[str | None] = mapped_column(String(64))
+
+
+class AuditSignature(Base):
+    """An Ed25519 signature over the audit chain's head at ``seq``, made with a key kept outside the database.
+
+    Entries are chained, so one signature covers every entry up to and including ``seq``.
+    """
+
+    __tablename__ = "audit_signatures"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    seq: Mapped[int] = mapped_column(Integer, unique=True)
+    entry_hash: Mapped[str] = mapped_column(String(64))
+    key_id: Mapped[str] = mapped_column(String(32))
+    signature: Mapped[str] = mapped_column(String(128))
+    signed_at: Mapped[datetime] = mapped_column(UTCDateTime, default=now)
 
 
 class AppSetting(Base):
@@ -682,3 +704,32 @@ class BehaviorDetection(Base):
     status: Mapped[str] = mapped_column(String(16), default="new", index=True)  # new | acknowledged | dismissed
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=now, index=True)
     notified: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+# =========================================================================== Sentinel Net: local devices
+
+
+class NetworkDevice(Base):
+    """A device an enrolled computer has seen on its own network (from its OS neighbour table).
+
+    Keyed by observer and MAC address. A MAC identifies a network interface, not a person or a product: it
+    can be changed, and phones and laptops often use a different random one per network (``randomized``).
+    ``label`` and ``trusted`` are the owner's own words about the device and are never inferred.
+    """
+
+    __tablename__ = "network_devices"
+    __table_args__ = (UniqueConstraint("device_id", "mac"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    device_id: Mapped[int] = mapped_column(ForeignKey("devices.id", ondelete="CASCADE"), index=True)  # the observer
+    mac: Mapped[str] = mapped_column(String(17))
+    ips: Mapped[list[str]] = mapped_column(JSON, default=list)  # most recently seen first, at most 8
+    interface: Mapped[str | None] = mapped_column(String(64))
+    state: Mapped[str | None] = mapped_column(String(32))
+    is_gateway: Mapped[bool] = mapped_column(Boolean, default=False)
+    randomized: Mapped[bool] = mapped_column(Boolean, default=False)  # locally administered address bit is set
+    in_baseline: Mapped[bool] = mapped_column(Boolean, default=False)  # present the first time this network was read
+    label: Mapped[str | None] = mapped_column(String(120))
+    trusted: Mapped[bool] = mapped_column(Boolean, default=False)
+    first_seen: Mapped[datetime] = mapped_column(UTCDateTime, default=now)
+    last_seen: Mapped[datetime] = mapped_column(UTCDateTime, default=now, index=True)
+    times_seen: Mapped[int] = mapped_column(Integer, default=1)

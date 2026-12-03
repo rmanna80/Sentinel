@@ -221,10 +221,32 @@ export interface paths {
          * Ingest Detections
          * @description Receive behavioural detections from the agent's detection engine (conclusions only, with evidence).
          *
-         *     A detection is upserted on (device, dedup_key): a repeat of the same behaviour updates the one row and
-         *     bumps its count rather than piling up. Nothing in the payload is ever executed.
+         *     A detection is upserted on (device, dedup_key): a repeat of the same behaviour updates the one row
+         *     rather than piling up. Delivery is idempotent: the agent re-sends a batch it is not sure arrived, and a
+         *     detection whose latest event is no newer than what is stored changes nothing. Nothing in the payload is
+         *     ever executed.
          */
         post: operations["ingest_detections_api_agent_detections_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agent/sensor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sensor Status
+         * @description The Sentinel X sensor's report about itself. Stored as the device's latest; never trusted as evidence.
+         */
+        post: operations["sensor_status_api_agent_sensor_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -590,6 +612,26 @@ export interface paths {
         };
         /** Verify Audit */
         get: operations["verify_audit_api_audit_verify_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/audit/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Audit
+         * @description The whole audit log as one signed file that can be verified without this server.
+         */
+        get: operations["export_audit_api_audit_export_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1110,6 +1152,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/devices/{device_id}/sbom": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Device Sbom
+         * @description The device's software inventory as a CycloneDX 1.5 document, for use in other tools.
+         */
+        get: operations["device_sbom_api_devices__device_id__sbom_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/email/status": {
         parameters: {
             query?: never;
@@ -1354,6 +1416,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/network/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Network Devices */
+        get: operations["list_network_devices_api_network_devices_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/network/devices/{entry_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Network Device */
+        patch: operations["update_network_device_api_network_devices__entry_id__patch"];
+        trace?: never;
+    };
     "/api/assistant/status": {
         parameters: {
             query?: never;
@@ -1418,6 +1514,32 @@ export interface paths {
         put?: never;
         /** Post Message */
         post: operations["post_message_api_assistant_conversations__conversation_id__messages_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assistant/conversations/{conversation_id}/messages/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Message Stream
+         * @description The same turn as ``/messages``, sent as it happens.
+         *
+         *     The response is newline-delimited JSON, one event per line: ``round``, ``delta`` (the next piece of the
+         *     answer), ``tool`` (a read-only tool ran), ``reset`` (discard the text shown so far), then exactly one of
+         *     ``done`` (with the stored reply, identical to what ``/messages`` returns) or ``error``. Anything that can
+         *     be refused up front - a wrong conversation, a disabled assistant - is refused with a normal HTTP status
+         *     before the stream starts.
+         */
+        post: operations["post_message_stream_api_assistant_conversations__conversation_id__messages_stream_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1746,6 +1868,23 @@ export interface paths {
         };
         /** Behavior Summary */
         get: operations["behavior_summary_api_behavior_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/behavior/sensors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Sensors */
+        get: operations["list_sensors_api_behavior_sensors_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2098,6 +2237,34 @@ export interface components {
             unverified_citations: {
                 [key: string]: unknown;
             }[];
+            /**
+             * Unread Citations
+             * @description Cited records that exist but that no tool returned in this conversation
+             */
+            unread_citations?: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * All Clear Contradicted
+             * @description The answer read as an all-clear while critical or high findings are open
+             * @default false
+             */
+            all_clear_contradicted: boolean;
+            /**
+             * Claim Mismatches
+             * @description Severity or status the answer stated that differs from the cited record
+             */
+            claim_mismatches?: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Fallback
+             * @description True when the model timed out and the built-in summary was returned
+             * @default false
+             */
+            fallback: boolean;
+            /** Fallback Reason */
+            fallback_reason?: string | null;
         };
         /** AssistantStatus */
         AssistantStatus: {
@@ -2163,8 +2330,29 @@ export interface components {
              */
             latest_hash: string;
             /**
+             * Signature State
+             * @description ok | unsigned_tail | no_signatures | invalid | other_key
+             * @default ok
+             */
+            signature_state: string;
+            /**
+             * Signature Detail
+             * @default
+             */
+            signature_detail: string;
+            /**
+             * Signed Through
+             * @default 0
+             */
+            signed_through: number;
+            /**
+             * Signing Key Id
+             * @default
+             */
+            signing_key_id: string;
+            /**
              * Note
-             * @default Detects edits to recorded entries and entries removed from the middle. It cannot detect someone with write access to the database rebuilding the chain or removing the newest entries; note the latest sequence number and hash to compare later.
+             * @default Detects edits to recorded entries and entries removed from the middle. Signatures made with a key kept outside the database also detect a chain rebuilt by someone who can write the database file. Neither can show that the newest entries were removed together with their signatures; note the latest sequence number and the signing key fingerprint to compare later.
              */
             note: string;
         };
@@ -2374,6 +2562,8 @@ export interface components {
             software?: components["schemas"]["SoftwareItem"][];
             /** Metrics */
             metrics?: components["schemas"]["MetricSample"][];
+            /** Neighbors */
+            neighbors?: components["schemas"]["NeighborItem"][];
             /**
              * Reconcile Scope
              * @default
@@ -2800,6 +2990,16 @@ export interface components {
             coverage: number | null;
             /** Incomplete */
             incomplete: boolean;
+            /**
+             * Stale
+             * @default false
+             */
+            stale: boolean;
+            /**
+             * Score Caveats
+             * @default []
+             */
+            score_caveats: string[];
             /** Open Findings */
             open_findings: number;
             /** Threat Level */
@@ -3000,7 +3200,7 @@ export interface components {
          * EventKind
          * @enum {string}
          */
-        EventKind: "process_create" | "process_exit" | "network_connect" | "file_write" | "file_delete" | "registry_set" | "image_load";
+        EventKind: "process_create" | "process_exit" | "network_connect" | "file_write" | "file_delete" | "registry_set" | "image_load" | "process_access" | "remote_thread" | "dns_query" | "wmi_subscription";
         /**
          * Evidence
          * @description What a check actually observed. Stored verbatim (after redaction) as proof.
@@ -3928,6 +4128,85 @@ export interface components {
             /** Points */
             points: components["schemas"]["MetricPoint"][];
         };
+        /**
+         * NeighborItem
+         * @description One entry of the operating system's neighbour (ARP / NDP) table: a device this machine has recently
+         *     exchanged traffic with on its own network. Read from the OS cache; observing it sends nothing.
+         */
+        NeighborItem: {
+            /** Ip */
+            ip: string;
+            /** Mac */
+            mac: string;
+            /** Interface */
+            interface?: string | null;
+            /** State */
+            state?: string | null;
+            /**
+             * Is Gateway
+             * @default false
+             */
+            is_gateway: boolean;
+        };
+        /** NetworkDeviceList */
+        NetworkDeviceList: {
+            /** Device Id */
+            device_id: number;
+            /** Items */
+            items: components["schemas"]["NetworkDeviceOut"][];
+            /** Total */
+            total: number;
+            /** New Unreviewed */
+            new_unreviewed: number;
+            /** Last Read At */
+            last_read_at: string | null;
+            /** Limits */
+            limits: string;
+        };
+        /** NetworkDeviceOut */
+        NetworkDeviceOut: {
+            /** Id */
+            id: number;
+            /** Device Id */
+            device_id: number;
+            /** Mac */
+            mac: string;
+            /** Ips */
+            ips: string[];
+            /** Interface */
+            interface: string | null;
+            /** State */
+            state: string | null;
+            /** Is Gateway */
+            is_gateway: boolean;
+            /** Randomized */
+            randomized: boolean;
+            /** In Baseline */
+            in_baseline: boolean;
+            /** Label */
+            label: string | null;
+            /** Trusted */
+            trusted: boolean;
+            /**
+             * First Seen
+             * Format: date-time
+             */
+            first_seen: string;
+            /**
+             * Last Seen
+             * Format: date-time
+             */
+            last_seen: string;
+            /** Times Seen */
+            times_seen: number;
+        };
+        /** NetworkDeviceUpdate */
+        NetworkDeviceUpdate: {
+            /** Label */
+            label?: string | null;
+            /** Trusted */
+            trusted?: boolean | null;
+        };
         /** NetworkFact */
         NetworkFact: {
             /** Check Id */
@@ -4093,6 +4372,16 @@ export interface components {
             coverage: number | null;
             /** Incomplete */
             incomplete: boolean;
+            /**
+             * Stale
+             * @default false
+             */
+            stale: boolean;
+            /**
+             * Score Caveats
+             * @default []
+             */
+            score_caveats: string[];
             /** Checks Completed */
             checks_completed: number;
             /** Checks Applicable */
@@ -4798,6 +5087,86 @@ export interface components {
             /** Backend */
             backend: string;
         };
+        /** SensorOut */
+        SensorOut: {
+            /** Device Id */
+            device_id: number;
+            /** Device */
+            device: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "off" | "ok" | "waiting" | "behind" | "error" | "silent";
+            /** Explanation */
+            explanation: string;
+            /** Reported At */
+            reported_at: string | null;
+            /** Collector */
+            collector?: string | null;
+            /** Events Last Cycle */
+            events_last_cycle?: number | null;
+            /** Newest Event At */
+            newest_event_at?: string | null;
+            /** Waiting */
+            waiting?: number | null;
+            /** Rule Errors */
+            rule_errors?: number | null;
+            /** Dropped Future Events */
+            dropped_future_events?: number | null;
+            /** Baseline Ready */
+            baseline_ready?: boolean | null;
+        };
+        /**
+         * SensorStatus
+         * @description What the Sentinel X sensor on a device says about itself, sent with each telemetry cycle.
+         *
+         *     A detection engine that has silently stopped looks exactly like a quiet machine. This is how the server
+         *     tells the two apart: when the sensor last ran, whether it could read telemetry, how far behind it is, and
+         *     whether anything is waiting to be delivered.
+         */
+        SensorStatus: {
+            /** Collector */
+            collector: string;
+            /**
+             * Cycle At
+             * Format: date-time
+             */
+            cycle_at: string;
+            /** Ok */
+            ok: boolean;
+            /** Error */
+            error?: string | null;
+            /**
+             * Events
+             * @default 0
+             */
+            events: number;
+            /** Newest Event At */
+            newest_event_at?: string | null;
+            /**
+             * Waiting
+             * @default 0
+             */
+            waiting: number;
+            /**
+             * Rules
+             * @default 0
+             */
+            rules: number;
+            /**
+             * Rule Errors
+             * @default 0
+             */
+            rule_errors: number;
+            /**
+             * Dropped Future Events
+             * @default 0
+             */
+            dropped_future_events: number;
+            /** Baseline Ready */
+            baseline_ready?: boolean | null;
+        };
         /** SetupRequest */
         SetupRequest: {
             /** Setup Token */
@@ -5004,6 +5373,12 @@ export interface components {
             registry_path?: string | null;
             /** Registry Value */
             registry_value?: string | null;
+            /** Target Image */
+            target_image?: string | null;
+            /** Target Guid */
+            target_guid?: string | null;
+            /** Dns Query */
+            dns_query?: string | null;
             /** Details */
             details?: {
                 [key: string]: unknown;
@@ -5567,6 +5942,37 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["Detection"][];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sensor_status_api_agent_sensor_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SensorStatus"];
             };
         };
         responses: {
@@ -6370,6 +6776,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuditVerify"];
+                };
+            };
+        };
+    };
+    export_audit_api_audit_export_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
         };
@@ -7465,6 +7891,37 @@ export interface operations {
             };
         };
     };
+    device_sbom_api_devices__device_id__sbom_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                device_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     email_status_api_email_status_get: {
         parameters: {
             query?: never;
@@ -7970,6 +8427,72 @@ export interface operations {
             };
         };
     };
+    list_network_devices_api_network_devices_get: {
+        parameters: {
+            query: {
+                device_id: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkDeviceList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_network_device_api_network_devices__entry_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkDeviceUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkDeviceOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     assistant_status_api_assistant_status_get: {
         parameters: {
             query?: never;
@@ -8136,6 +8659,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AssistantReply"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_message_stream_api_assistant_conversations__conversation_id__messages_stream_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MessageIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -8930,6 +9488,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BehaviorSummary"];
+                };
+            };
+        };
+    };
+    list_sensors_api_behavior_sensors_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SensorOut"][];
                 };
             };
         };

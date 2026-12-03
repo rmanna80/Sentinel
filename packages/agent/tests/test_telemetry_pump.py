@@ -65,3 +65,69 @@ def test_engine_state_persists_across_cycles():
     c2.registry_set("P", RUN_KEY, "Updater", value="x", image=PWSH)
     run_cycle(StubCollector(c2.events), engine, client)
     assert any(d.rule_id == "intrusion.suspicious_exec_chain" for d in client.shipped)
+
+
+# --------------------------------------------------------------------------- delivery (audit D-02, AG-09)
+
+
+class FlakyClient(StubClient):
+    """Fails the first ``failures`` sends, the way a restarting server does."""
+
+    def __init__(self, failures: int):
+        super().__init__()
+        self.failures = failures
+
+    def send_detections(self, detections):
+        if self.failures > 0:
+            self.failures -= 1
+            raise ConnectionError("server unreachable")
+        super().send_detections(detections)
+
+
+def _chain_events():
+    b = StreamBuilder()
+    b.process_create("W", WINWORD, parent_guid="E", parent_image=EXPLORER)
+    b.process_create("P", PWSH, parent_guid="W", parent_image=WINWORD, command_line="powershell -enc AAA")
+    b.network_connect("P", "8.8.8.8", 443, image=PWSH)
+    b.registry_set("P", RUN_KEY, "Updater", value="x", image=PWSH)
+    return b.events
+
+
+def test_detections_survive_a_failed_send_and_are_delivered_on_the_next_cycle():
+    import pytest
+    from sentinel_agent.telemetry.pump import outbox
+
+    engine, client = Engine(), FlakyClient(failures=1)
+    events = _chain_events()
+    with pytest.raises(ConnectionError):
+        run_cycle(StubCollector(events), engine, client)  # the cursor is not advanced, so ...
+    assert client.shipped == [] and len(outbox(engine)) == 3
+    shipped = run_cycle(StubCollector(events), engine, client)  # ... the same events are read again
+    # The engine has already reported these and stays quiet the second time. Without the outbox nothing
+    # would ever be sent: this is the case that used to lose a CRITICAL detection for good.
+    assert {d.rule_id for d in shipped} >= {"intrusion.suspicious_exec_chain", "exec.office_spawns_interpreter"}
+    assert client.shipped == shipped and outbox(engine) == []
+
+
+def test_outbox_is_bounded_while_the_server_is_down(monkeypatch):
+    from sentinel_agent.telemetry import pump
+
+    monkeypatch.setattr(pump, "MAX_OUTBOX", 2)
+    engine, client = Engine(), FlakyClient(failures=10)
+    try:
+        run_cycle(StubCollector(_chain_events()), engine, client)
+    except ConnectionError:
+        pass
+    assert len(pump.outbox(engine)) == 2
+
+
+def test_secrets_in_command_lines_are_redacted_before_a_detection_is_sent():
+    b = StreamBuilder()
+    b.process_create("W", WINWORD, parent_guid="E", parent_image=EXPLORER)
+    b.process_create("P", PWSH, parent_guid="W", parent_image=WINWORD,
+                     command_line="powershell -c curl -H 'Authorization: Bearer abcdefgh12345678' --password Hunter2xyz")
+    client = StubClient()
+    run_cycle(StubCollector(b.events), Engine(), client)
+    sent = "".join(d.model_dump_json() for d in client.shipped)
+    assert client.shipped and "Hunter2xyz" not in sent and "abcdefgh12345678" not in sent
+    assert "REDACTED" in sent

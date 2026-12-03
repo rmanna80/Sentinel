@@ -25,6 +25,16 @@ class PathNotAllowed(Exception):
 
 _LINUX_READ_ROOTS = ("/etc/", "/proc/", "/sys/", "/run/", "/var/run/", "/var/lib/dpkg/", "/usr/lib/os-release")
 _DENY_SUFFIXES = ("_key", ".key", ".pem", "shadow", "gshadow", "shadow-", "gshadow-")
+# Private keys under their usual names. Checks report that such a file exists; nothing ever opens one.
+_DENY_NAMES = frozenset({"id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "id_ecdsa_sk", "id_ed25519_sk", "id_xmss"})
+_DENY_NAME_PARTS = (".pem.", ".key.", ".ppk", ".pfx", ".p12", ".keystore", ".jks")
+
+
+def is_key_material_name(path: str) -> bool:
+    """True for a file whose name says it holds a private key or a password database entry."""
+    name = path.replace("\\", "/").rsplit("/", 1)[-1].lower()
+    return (name in _DENY_NAMES or any(name.endswith(s) for s in _DENY_SUFFIXES)
+            or any(part in name + "." for part in _DENY_NAME_PARTS))
 
 
 def windows_startup_folders() -> list[tuple[str, str]]:
@@ -137,6 +147,8 @@ class LiveContext:
 
     # ------------------------------------------------------------------ registry (read-only)
     def _open(self, hive: str, path: str, view: str | None) -> Any:
+        if sys.platform != "win32":  # also tells the type checker the registry API below is Windows-only
+            raise ImportError("winreg is only available on Windows")
         import winreg
 
         roots = {"HKLM": winreg.HKEY_LOCAL_MACHINE, "HKCU": winreg.HKEY_CURRENT_USER, "HKU": winreg.HKEY_USERS}
@@ -167,19 +179,21 @@ class LiveContext:
             return None
         import winreg
 
+        out: dict[str, Any] | None = {}
         try:
             with self._open(hive, path, view) as key:
-                out: dict[str, Any] = {}
+                found: dict[str, Any] = {}
                 i = 0
                 while True:
                     try:
                         name, value, _ = winreg.EnumValue(key, i)
                     except OSError:
                         break
-                    out[name] = _registry_value(value)
+                    found[name] = _registry_value(value)
                     i += 1
+                out = found
         except OSError:
-            out = None  # type: ignore[assignment]
+            out = None
         if self._recorder:
             self._recorder.registry_read(registry_key(hive, path, "*", view), out)
         return out
@@ -209,7 +223,7 @@ class LiveContext:
     def _allowed(self, path: str) -> str:
         resolved = str(Path(path).resolve())
         lower = resolved.lower()
-        if any(lower.endswith(s) for s in _DENY_SUFFIXES):
+        if is_key_material_name(lower):
             raise PathNotAllowed(f"{path} is never read")
         extra = [*self.config.get("project_paths", []), *self.config.get("malware_scan_paths", [])]
         if sys.platform == "win32":
@@ -218,14 +232,18 @@ class LiveContext:
                 return resolved
         else:
             roots = [*_LINUX_READ_ROOTS, *[str(Path(p).resolve()).rstrip("/") + "/" for p in extra]]
-            if any(resolved == r.rstrip("/") or resolved.startswith(r) for r in roots):
+            # A root ending in "/" is a folder; one without is a single file and must match exactly.
+            if any(resolved == r.rstrip("/") or (r.endswith("/") and resolved.startswith(r)) for r in roots):
                 return resolved
         raise PathNotAllowed(f"{path} is outside the folders checks may read")
 
     def read_text(self, path: str, max_bytes: int = 2_000_000) -> str:
         resolved = self._allowed(path)
         try:
-            with open(resolved, "rb") as fh:
+            # O_NOFOLLOW: the path was resolved a moment ago; if its last component has since been swapped for
+            # a link to somewhere else, fail instead of reading the other file.
+            fd = os.open(resolved, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0))
+            with os.fdopen(fd, "rb") as fh:
                 data = fh.read(max_bytes + 1)
         except PermissionError:
             if self._recorder:

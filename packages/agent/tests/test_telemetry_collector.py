@@ -89,3 +89,36 @@ def test_collector_output_drives_the_engine():
     events = SysmonCollector(_ctx(first_run={"Newest": 5, "Events": rows})).collect()
     rule_ids = {d.rule_id for d in Engine().feed_stream(events)}
     assert "intrusion.suspicious_exec_chain" in rule_ids
+
+
+# --------------------------------------------------------------------------- hostile or malformed records (AG-13, AG-14)
+
+
+def test_a_record_the_event_model_rejects_is_skipped_and_the_cursor_still_moves():
+    rows = [
+        _row(20, 1, 0, {"ProcessGuid": "{g1}", "ProcessId": "10", "Image": PWSH, "ParentImage": EXPLORER}),
+        _row(21, 1, 1, {"ProcessGuid": "{" + "x" * 300 + "}", "ProcessId": "11", "Image": PWSH}),  # GUID too long
+        _row(22, 1, 2, {"ProcessGuid": "{g3}", "ProcessId": "-4", "Image": PWSH}),  # negative pid
+        _row(23, 3, 3, {"ProcessGuid": "{g1}", "ProcessId": "10", "Image": PWSH, "Initiated": "true",
+                        "DestinationIp": "8.8.8.8", "DestinationPort": "70000"}),  # port out of range
+        _row(24, 1, 4, {"ProcessGuid": "{g5}", "ProcessId": "12", "Image": PWSH, "ParentImage": EXPLORER}),
+    ]
+    ctx = _ctx(first_run={"Newest": 24, "Events": rows})
+    events = SysmonCollector(ctx).collect()
+    assert [e.process_guid for e in events] == ["g1", "g5"]
+    assert ctx.state.get("cursor:telemetry:sysmon") == "24"  # it used to stay at None and re-read forever
+
+
+def test_offline_parsers_survive_hostile_files():
+    import time
+
+    from sentinel_agent.telemetry.auditd import parse_audit_log, parse_line
+    from sentinel_agent.telemetry.sysmon import parse_evtx_json, parse_sysmon_log
+
+    start = time.perf_counter()
+    assert parse_sysmon_log("<Event " * 200_000) == []  # was quadratic: minutes for a file this size
+    assert time.perf_counter() - start < 2
+    assert parse_line("type=SYSCALL msg=audit(99999999999999999999.000:1): arch=c000003e") is None
+    assert parse_line("type=SYSCALL msg=audit(1700000000.000:" + "9" * 5000 + "): arch=c000003e") is None
+    assert parse_audit_log("type=SYSCALL msg=audit(99999999999999999999.000:1): x=1\n") == []
+    assert parse_evtx_json("[" * 100_000) == []

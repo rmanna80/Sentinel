@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import sys
 from enum import StrEnum
@@ -10,6 +11,7 @@ from pathlib import Path
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sentinel_core.local_secrets import make_private_dir
 
 
 class Mode(StrEnum):
@@ -71,8 +73,16 @@ class Settings(BaseSettings):
         return Path(__file__).parent / "static"
 
     def ensure_dirs(self) -> None:
-        for sub in ("", "reports", "logs"):
-            (self.data_dir / sub).mkdir(parents=True, exist_ok=True)
+        # The data folder holds the database (evidence, findings, password hashes), the first-run setup token
+        # and, where there is no credential store, the secrets file. Only the owning user may enter it.
+        make_private_dir(self.data_dir)
+        for sub in ("reports", "logs"):
+            make_private_dir(self.data_dir / sub)
+        # A database created by an earlier version (or copied in from a backup) may be readable by others.
+        if os.name == "posix":
+            for name in ("sentinel.db", "sentinel.db-wal", "sentinel.db-shm"):
+                with contextlib.suppress(OSError):
+                    (self.data_dir / name).chmod(0o600)
 
 
 @lru_cache

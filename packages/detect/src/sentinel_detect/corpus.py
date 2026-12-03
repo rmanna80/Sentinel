@@ -105,8 +105,55 @@ def _legit_autorun() -> Scenario:
                     description="A system service writes a Run key — an autorun by a normal process must not fire.")
 
 
+# ---- variations found by the December 2026 audit (D-17, D-18)
+
+
+def _macro_to_lolbin() -> Scenario:
+    b = StreamBuilder()
+    b.process_create("W", WINWORD, parent_guid="E", parent_image=EXPLORER)
+    b.process_create("R", RUNDLL, parent_guid="W", parent_image=WINWORD,
+                     command_line=r"rundll32.exe C:\Users\sam\AppData\Local\Temp\a.dll,Start")
+    return Scenario("macro_to_rundll32", MALICIOUS, b.events, frozenset({"exec.office_spawns_interpreter"}), ("T1204.002",),
+                    "A document launches rundll32 instead of a shell.")
+
+
+def _macro_to_renamed_powershell() -> Scenario:
+    b = StreamBuilder()
+    b.process_create("W", WINWORD, parent_guid="E", parent_image=EXPLORER)
+    b.process_create("P", r"C:\Users\sam\AppData\Local\Temp\ps.exe", parent_guid="W", parent_image=WINWORD,
+                     command_line="ps.exe -enc AAAA", details={"original_file_name": "PowerShell.EXE"})
+    return Scenario("macro_to_renamed_powershell", MALICIOUS, b.events, frozenset({"exec.office_spawns_interpreter"}),
+                    ("T1036.003",), "PowerShell copied to another name; the file's embedded original name gives it away.")
+
+
+def _exec_chain_capitalised_direction() -> Scenario:
+    b = StreamBuilder()
+    b.process_create("W", WINWORD, parent_guid="E", parent_image=EXPLORER)
+    b.process_create("P", PWSH, parent_guid="W", parent_image=WINWORD, command_line="powershell -enc AAAA")
+    b.network_connect("P", "45.142.212.61", 443, image=PWSH, direction="Outbound")
+    b.registry_set("P", RUN_KEY, "Updater", value="x", image=PWSH)
+    return Scenario("exec_chain_direction_case", MALICIOUS, b.events, frozenset({"intrusion.suspicious_exec_chain"}),
+                    ("T1071",), "The same chain when the collector writes the direction with a capital letter.")
+
+
+def _keys_that_only_look_like_autoruns() -> Scenario:
+    b = StreamBuilder()
+    b.process_create("P", PWSH, parent_guid="E", parent_image=EXPLORER, command_line="powershell")
+    b.registry_set("P", r"HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\RunNotification", "x", value="1", image=PWSH)
+    b.registry_set("P", r"HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\RunMRU", "a", value="notepad", image=PWSH)
+    return Scenario("autorun_lookalike_keys", BENIGN, b.events,
+                    description="Keys whose names begin with Run but start nothing.")
+
+
 def default_corpus() -> list[Scenario]:
+    from .corpus_linux import linux_corpus  # imported here: these modules share this one's helpers
+    from .corpus_tradecraft import tradecraft_corpus
+
     return [
         _macro_to_shell(), _exec_chain(), _defender_disabled(), _autorun_from_temp(),
+        _macro_to_lolbin(), _macro_to_renamed_powershell(), _exec_chain_capitalised_direction(),
         _admin_powershell(), _dev_build(), _browser_download(), _legit_autorun(),
+        _keys_that_only_look_like_autoruns(),
+        *tradecraft_corpus(),
+        *linux_corpus(),
     ]

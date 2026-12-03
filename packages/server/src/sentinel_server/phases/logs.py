@@ -315,3 +315,6 @@ def tick(db: Session) -> None:
         return
     _last_retention[key] = t
     apply_retention(db, t)
+    from ..services.housekeeping import apply_housekeeping
+
+    apply_housekeeping(db, t)

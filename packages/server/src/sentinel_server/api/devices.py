@@ -46,7 +46,8 @@ def summarize(db: Session, d: Device, settings: Settings) -> DeviceSummary:
     return DeviceSummary.model_validate({
         **{c: getattr(d, c) for c in DeviceSummary.model_fields if hasattr(d, c)},
         "online": online, "score": p.score, "raw_score": p.raw_score, "coverage": p.coverage,
-        "incomplete": p.incomplete, "open_findings": p.open_findings, "threat_level": p.threat_level,
+        "incomplete": p.incomplete, "stale": p.stale, "score_caveats": p.caveats,
+        "open_findings": p.open_findings, "threat_level": p.threat_level,
         "counts": p.counts, "latest_metrics": latest_metrics(db, d.id),
     })
 

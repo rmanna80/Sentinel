@@ -8,7 +8,9 @@ tell you whether a detector is any good:
 * **Recall** — of the malicious scenarios, how many did we catch?
 * **Precision** — of everything we fired on, how much was real (i.e. did we stay quiet on benign activity)?
 * **Technique coverage** — which ATT&CK techniques in the corpus do we detect?
-* **Detection latency** — how long after a behaviour began did the detection fire? (Stream-clock time, so it
+* **Detection latency** — how much *recorded* time passed between a scenario's first event and the detection.
+  This is a property of the scenario (how many events the rule needed), not of the software: the engine fires
+  the instant the deciding event arrives. On a real machine add the collector's polling interval. (Stream-clock time, so it
   is deterministic and comparable across runs.)
 * **Throughput** — how many events per second the engine sustains, and its per-event cost.
 
@@ -23,10 +25,12 @@ import statistics
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import timedelta
 
 from sentinel_core.telemetry import EventKind, TelemetryEvent
 
 from .engine import Engine
+from .suppression import SuppressionList
 
 MALICIOUS = "malicious"
 BENIGN = "benign"
@@ -65,6 +69,8 @@ class Scorecard:
     fn: int = 0
     tn: int = 0
     technique_coverage: dict[str, bool] = field(default_factory=dict)
+    false_alerts: int = 0  # detections raised on benign scenarios: one noisy scenario can hide many
+    unscored_rules: int = 0  # rules that fired on a malicious scenario beyond the ones it expects
 
     @property
     def precision(self) -> float:
@@ -88,6 +94,8 @@ class Scorecard:
         covered = sum(1 for v in self.technique_coverage.values() if v)
         return {
             "counts": {"tp": self.tp, "fp": self.fp, "fn": self.fn, "tn": self.tn},
+            "false_alerts": self.false_alerts,
+            "unscored_rules": self.unscored_rules,
             "precision": round(self.precision, 4),
             "recall": round(self.recall, 4),
             "technique_coverage": {"covered": covered, "total": len(self.technique_coverage),
@@ -119,8 +127,9 @@ def score(scenarios: list[Scenario], engine_factory: EngineFactory = Engine) -> 
                 first = min(e.ts for e in sc.events)
                 fired_at = min(d.last_ts for d in detections)
                 latency = max(0.0, (fired_at - first).total_seconds())
-            card.results.append(ScenarioResult(sc.name, sc.label, detected, fired, missing, set(), latency))
+            card.results.append(ScenarioResult(sc.name, sc.label, detected, fired, set(missing), set(), latency))
             card.tp += int(detected)
+            card.unscored_rules += len(fired - sc.expected_rules) if sc.expected_rules else 0
             card.fn += int(not detected)
             for tech in sc.technique_ids:
                 technique_hits[tech] = technique_hits.get(tech, False) or detected
@@ -128,13 +137,94 @@ def score(scenarios: list[Scenario], engine_factory: EngineFactory = Engine) -> 
             fp = bool(fired)
             card.results.append(ScenarioResult(sc.name, sc.label, False, fired, set(), set(fired), None))
             card.fp += int(fp)
+            card.false_alerts += len(detections)
             card.tn += int(not fp)
 
     card.technique_coverage = dict(sorted(technique_hits.items()))
     return card
 
 
+# --------------------------------------------------------------------------- baseline evaluation
+
+
+def evaluate_pair_baseline(scenarios: list[Scenario]) -> dict[str, object]:
+    """Measure the process-pair baseline by itself, with held-out data.
+
+    For every benign scenario in turn: learn from all the *other* benign scenarios, then replay the held-out
+    one and count it as a false alarm if the baseline rule fires. Malicious scenarios are replayed against a
+    baseline learned from all benign scenarios. No scenario is ever scored by a baseline that learned from
+    it, which is the leakage the directive warns about.
+
+    What the numbers mean: how this one signal behaves on the hand-written corpus. The corpus is small and
+    synthetic, written by the same hands as the rules, so this is a consistency measure. It is not an
+    estimate of accuracy on a real machine and must not be quoted as one.
+    """
+    from .baseline import PairBaseline, RareProcessPair
+
+    benign = [s for s in scenarios if s.label == BENIGN]
+    malicious = [s for s in scenarios if s.label == MALICIOUS]
+
+    def learned(training: list[Scenario]) -> PairBaseline:
+        baseline = PairBaseline(min_events=0, min_span=timedelta(0))
+        rule = RareProcessPair(baseline)
+        engine = Engine(rules=[rule], suppressions=SuppressionList([]))
+        for sc in training:
+            engine.feed_stream(sc.events)
+        return baseline
+
+    def fires(baseline: PairBaseline, sc: Scenario) -> bool:
+        copy = PairBaseline(min_events=0, min_span=timedelta(0))
+        copy.load_state(baseline.to_state())
+        engine = Engine(rules=[RareProcessPair(copy)], suppressions=SuppressionList([]))
+        return bool(engine.feed_stream(sc.events))
+
+    false_alarms = [sc.name for i, sc in enumerate(benign) if fires(learned(benign[:i] + benign[i + 1:]), sc)]
+    everything = learned(benign)
+    caught = [sc.name for sc in malicious if fires(everything, sc)]
+    return {
+        "benign_held_out": len(benign), "benign_flagged": len(false_alarms), "benign_flagged_names": false_alarms,
+        "malicious": len(malicious), "malicious_flagged": len(caught),
+        "malicious_missed_names": [sc.name for sc in malicious if sc.name not in caught],
+        "caveat": "Leave-one-out on the synthetic corpus. A consistency measure, not real-world accuracy.",
+    }
+
+
 # --------------------------------------------------------------------------- overhead
+
+
+def measure_mixed_throughput(scenarios: list[Scenario], n_events: int = 20_000, tree_size: int = 2_000,
+                             engine_factory: EngineFactory = Engine) -> dict[str, float]:
+    """Replay the labelled corpus in a loop against a process tree kept full.
+
+    The benign stream in :func:`measure_throughput` never matches a rule, never walks ancestry and never
+    evicts, so it is the engine's best case. This is closer to the worst the corpus can offer: real command
+    lines, rules firing, lineage lookups, and a tree at capacity so every insert evicts. Each lap renames the
+    processes so they are new to the engine. Building the renamed events is not timed.
+    """
+    template = [e for sc in scenarios for e in sc.events]
+    if not template:
+        return {"events": 0.0}
+    events: list[TelemetryEvent] = []
+    lap = 0
+    while len(events) < n_events:
+        offset = timedelta(hours=lap)
+        for e in template:
+            events.append(e.model_copy(update={
+                "process_guid": f"{e.process_guid}#{lap}", "ts": e.ts + offset, "seq": len(events),
+                "parent_guid": f"{e.parent_guid}#{lap}" if e.parent_guid else None}))
+        lap += 1
+    events = events[:n_events]
+    engine = engine_factory()
+    engine.tree.max_nodes = tree_size
+    engine.max_future_skew = None  # laps are spaced an hour apart and run past the real clock
+    detections = 0
+    start = time.perf_counter()
+    for event in events:
+        detections += len(engine.feed(event))
+    elapsed = time.perf_counter() - start
+    return {"events": float(len(events)), "seconds": round(elapsed, 4), "detections": float(detections),
+            "events_per_second": round(len(events) / elapsed, 1) if elapsed > 0 else 0.0,
+            "process_tree_size": float(len(engine.tree))}
 
 
 def measure_throughput(n_events: int = 5000, engine_factory: EngineFactory = Engine) -> dict[str, float]:

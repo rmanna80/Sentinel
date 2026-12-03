@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
@@ -15,7 +16,7 @@ from ..deps import AuthContext, current_auth
 from ..models import AuditEntry, OutboundRequest
 from ..schemas import AuditOut, AuditVerify, Page
 from ..services import secrets
-from ..services.app_settings import DEFAULTS, get_setting, set_setting
+from ..services.app_settings import DEFAULTS, InvalidSetting, get_setting, set_setting, validated
 
 router = APIRouter(prefix="/api", tags=["admin"])
 
@@ -42,7 +43,21 @@ def verify_audit(auth: AuthContext = Depends(current_auth), db: Session = Depend
     intact, bad = audit.verify_chain(db)
     n = db.execute(select(func.count(AuditEntry.id))).scalar_one()
     seq, digest = audit.head(db)
-    return AuditVerify(intact=intact, first_bad_id=bad, entries=n, latest_seq=seq, latest_hash=digest)
+    signed = audit.verify_signatures(db)
+    return AuditVerify(intact=intact, first_bad_id=bad, entries=n, latest_seq=seq, latest_hash=digest,
+                       signature_state=signed.state, signature_detail=signed.detail,
+                       signed_through=signed.signed_through, signing_key_id=signed.key_id)
+
+
+@router.get("/audit/export")
+def export_audit(auth: AuthContext = Depends(current_auth), db: Session = Depends(get_db)) -> Response:
+    """The whole audit log as one signed file that can be verified without this server."""
+    bundle = audit.export_bundle(db)
+    audit.record(db, auth.actor, "audit.exported", "audit", None, {"entries": len(bundle["entries"])})
+    db.commit()
+    name = f"sentinel-audit-{bundle['exported_at'][:10]}.json"
+    return Response(json.dumps(bundle, indent=1), media_type="application/json",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @router.get("/settings")
@@ -59,7 +74,15 @@ def put_setting(key: str, body: dict[str, Any], auth: AuthContext = Depends(curr
     unknown = set(body) - set(default)
     if unknown:
         raise HTTPException(422, f"Unknown settings: {sorted(unknown)}")
-    merged = {**get_setting(db, key), **body}
+    current = get_setting(db, key)
+    # Nested groups (one integration's settings) merge field by field, so {"osv": {"enabled": true}} does not
+    # erase that integration's other settings.
+    merged = {k: ({**current[k], **v} if isinstance(v, dict) and isinstance(current.get(k), dict) else v)
+              for k, v in {**current, **body}.items()}
+    try:
+        merged = validated(key, merged)
+    except InvalidSetting as exc:
+        raise HTTPException(422, f"Invalid setting: {exc}") from exc
     if key == "integrations":
         _validate_integrations(merged)
     value = set_setting(db, key, merged)
