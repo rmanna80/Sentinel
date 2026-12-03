@@ -208,6 +208,20 @@ About 1,700 of the 2,400 Windows rules import; the rest are skipped with a state
 half-evaluated. Import is off until you add a folder and defaults to `high`-level rules, because community
 rules are written for everyone and the `medium` ones are noisy. Expect to add suppressions.
 
+**Silencing something you expect.** When a detection is a tool you run on purpose, tell the agent, with a reason:
+
+```powershell
+uv run sentinel-agent config --suppress "C:\Tools\backup\*.exe" --rule impact.mass_file_encryption --reason "nightly backup"
+uv run sentinel-agent config --unsuppress "C:\Tools\backup\*.exe"
+```
+
+The pattern is the full path of the program that *did* the thing (`*` within a folder name, `**` across
+folders). A suppression never applies because a trusted program merely appears somewhere in the evidence,
+and a bare file name is refused, since a copy of it could sit in any folder. Restart the agent to apply.
+
+Sentinel X remembers its process tree and any detections the server has not yet accepted in
+`sentinel-x-state.json` in the agent's folder, so stopping the agent does not lose them.
+
 **Measuring it.** `scripts/replay_dataset.py` replays recorded telemetry (Sysmon XML exports, EVTX converted
 to JSON, or `.jsonl`): a public attack dataset with `--label malicious`, or an export of your own machine's
 log with `--label benign` to get false positives per day.

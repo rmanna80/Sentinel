@@ -47,6 +47,9 @@ class AgentConfig:
     # Sentinel X: folders of Sigma rules to run alongside the built-in ones, and the lowest level to import.
     sigma_rule_paths: list[str] = field(default_factory=list)
     sigma_min_level: str = "high"
+    # Sentinel X: detections you have decided not to be told about. Each entry names a program (full path)
+    # or a folder, optionally one rule, and must give a reason. See sentinel_detect.suppression.Suppression.
+    suppressions: list[dict[str, Any]] = field(default_factory=list)
 
     @classmethod
     def load(cls) -> AgentConfig:

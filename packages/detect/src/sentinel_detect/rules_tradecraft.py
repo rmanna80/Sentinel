@@ -387,16 +387,21 @@ class RecoveryInhibited(Rule):
 
 
 # File types people keep their work in. A new file named "<document>.<something else>" is the footprint of a
-# program writing an encrypted copy next to (or in place of) the original.
+# program writing an encrypted copy next to (or in place of) the original. Source code and data-interchange
+# formats are deliberately absent: build tools, editors and bundlers write "<source>.<something>" all day
+# (Script.cs.meta, chunk.js.br, document.xml.rels), and a rule at this severity cannot afford that noise.
 _DOCUMENT_EXTENSIONS = frozenset({
-    "doc", "docx", "xls", "xlsx", "ppt", "pptx", "pdf", "txt", "rtf", "odt", "ods", "csv", "jpg", "jpeg", "png",
-    "gif", "bmp", "tif", "tiff", "psd", "mp3", "mp4", "mov", "avi", "zip", "7z", "rar", "sql", "mdb", "accdb",
-    "pst", "ost", "kdbx", "db", "sqlite", "json", "xml", "py", "js", "ts", "cs", "java", "cpp", "c", "h",
+    "doc", "docx", "xls", "xlsx", "ppt", "pptx", "pdf", "txt", "rtf", "odt", "ods", "odp", "csv", "jpg", "jpeg",
+    "png", "gif", "bmp", "tif", "tiff", "psd", "raw", "heic", "mp3", "wav", "mp4", "mov", "avi", "mkv", "zip", "7z",
+    "rar", "sql", "mdb", "accdb", "pst", "ost", "kdbx", "db", "sqlite", "vhd", "vhdx", "vmdk",
 })
-# Second extensions that ordinary software appends: downloads in progress, backups, signatures, compression.
+# Second extensions that ordinary software appends: downloads in progress, backups, signatures, compression,
+# format conversion, and encryption the user runs themselves.
 _BENIGN_SUFFIXES = frozenset({
-    "tmp", "temp", "bak", "old", "orig", "crdownload", "part", "partial", "download", "lnk", "gz", "bz2", "xz",
-    "zst", "zip", "7z", "sig", "asc", "sha256", "md5", "lock", "swp", "log", "map", "min", "d",
+    "tmp", "temp", "bak", "backup", "old", "orig", "crdownload", "part", "partial", "download", "filepart",
+    "opdownload", "aria2", "torrent", "lnk", "gz", "bz2", "xz", "zst", "br", "lz4", "zip", "7z", "tar", "sig", "asc",
+    "sha1", "sha256", "sha512", "md5", "lock", "swp", "log", "map", "min", "d", "meta", "rels", "webp", "avif",
+    "gpg", "pgp", "age", "icloud", "json", "xml", "html", "htm", "md",
 }) | _DOCUMENT_EXTENSIONS
 _RANSOM_NOTE = re.compile(
     r"(?:readme|read_me|how[_ -]?to[_ -]?(?:decrypt|recover|restore)|decrypt[_ -]?(?:instructions|files)|"
@@ -406,13 +411,21 @@ _RANSOM_NOTE = re.compile(
 
 
 def encrypted_suffix(path: str | None) -> str | None:
-    """The extension appended to a document name (``report.docx.locked`` -> ``locked``), or None."""
+    """The extension appended to a document name (``report.docx.locked`` -> ``locked``), or None.
+
+    None also for the shapes ordinary tools produce: a known second extension, a number (``db.sql.1`` is log
+    rotation), and hidden temporary names (``.report.csv.Ab3xQ9`` is how rsync and friends stage a file).
+    """
     name = _norm(path).rsplit("/", 1)[-1]
+    if name.startswith("."):
+        return None
     parts = name.split(".")
     if len(parts) < 3 or parts[-2] not in _DOCUMENT_EXTENSIONS:
         return None
     suffix = parts[-1]
-    return None if (not suffix or suffix in _BENIGN_SUFFIXES or len(suffix) > 16) else suffix
+    if not suffix or suffix in _BENIGN_SUFFIXES or len(suffix) > 16 or suffix.isdigit():
+        return None
+    return suffix
 
 
 @dataclass

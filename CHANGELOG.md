@@ -19,7 +19,13 @@ are when the work landed in the repository.
   verification no longer signs; detections wait in an outbox until the server accepts them and ingestion is
   idempotent; one malformed or oversized event can no longer stop detection; scan targets a scanner would read
   as ranges are refused; redaction covers many more secret shapes; local data files are private.
-- Behaviour changes to know about: a dismissed detection comes back if the behaviour recurs after 24 quiet
+- Sentinel X: its memory (process tree, what was reported, undelivered detections) survives an agent restart;
+  shells started by forked web-server workers are tied to the server on Linux; the mass-encryption rule no
+  longer fires on build tools, archivers and sync clients; suppressions judge only the acting program and can
+  be managed with `sentinel-agent config --suppress PROGRAM --reason WHY [--rule ID]`.
+- `react-router` updated to 8.5.3 for two advisories (neither reachable: the dashboard does no server rendering).
+- Behaviour changes to know about: suppressions written as a bare file name or matched through a parent now
+  need `match_name_anywhere` / `match_parent`; `crontab` edits and systemd drop-ins are reported; a dismissed detection comes back if the behaviour recurs after 24 quiet
   hours; no score is shown when the last finished posture scan is over 30 days old, and the score lists what
   it does not cover; more than 500 detections in one request is refused instead of cut; after restoring a
   backup run `sentinel-server reanchor-audit`; database migration `0004` adds a column to the audit table.

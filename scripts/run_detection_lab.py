@@ -12,6 +12,7 @@ import json
 from pathlib import Path
 
 from sentinel_detect import default_corpus, measure_throughput, score
+from sentinel_detect.lab import measure_mixed_throughput
 
 
 def main() -> int:
@@ -22,7 +23,8 @@ def main() -> int:
 
     card = score(default_corpus())
     perf = measure_throughput(args.throughput)
-    report = card.as_dict() | {"throughput": perf}
+    mixed = measure_mixed_throughput(default_corpus())
+    report = card.as_dict() | {"throughput": perf, "throughput_mixed": mixed}
 
     print("Sentinel X — detection lab\n")
     c = report["counts"]
@@ -32,11 +34,18 @@ def main() -> int:
     print(f"  ATT&CK techniques covered: {cov['covered']}/{cov['total']}")
     lat = report["latency_seconds"]
     if lat.get("count"):
-        print(f"  detection latency (s): min {lat['min']:.0f}  median {lat['median']:.0f}  max {lat['max']:.0f}")
-    print(f"  throughput: {perf['events_per_second']:,.0f} events/s  ({perf['per_event_us']:.1f} us/event)\n")
+        print(f"  recorded time from first event to detection (s): min {lat['min']:.0f}  median {lat['median']:.0f}  "
+              f"max {lat['max']:.0f}   (scenario length, not software delay; add the collector's polling interval)")
+    print(f"  alerts on benign scenarios: {report['false_alerts']}   "
+          f"rules fired beyond those expected on malicious scenarios: {report['unscored_rules']}")
+    print(f"  throughput, benign stream (best case): {perf['events_per_second']:,.0f} events/s")
+    print(f"  throughput, corpus replay with a full process tree: {mixed['events_per_second']:,.0f} events/s\n")
 
     for r in report["scenarios"]:
-        verdict = "DETECTED" if r["detected"] else ("quiet" if r["label"] == "benign" else "MISSED")
+        if r["label"] == "benign":
+            verdict = "FIRED" if r["unexpected"] else "quiet"
+        else:
+            verdict = "DETECTED" if r["detected"] else "MISSED"
         flag = "  <-- false positive" if (r["label"] == "benign" and r["unexpected"]) else ""
         print(f"  [{r['label']:<9}] {r['name']:<22} {verdict}{flag}")
 

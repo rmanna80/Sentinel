@@ -868,3 +868,85 @@ at the wrong moment can lose a chain in progress or an unsent detection. That is
 4. The server receives the same detection twice. What does it do, and why is that the right design rather
    than a workaround? (Lesson 30.)
 5. Why must an audit verifier never write to what it verifies? (Lesson 32.)
+
+---
+
+## Chapter 8 — Measuring before fixing
+
+Chapter 7 fixed things that were broken. This chapter is about rules that worked exactly as written and were
+still wrong, and about the order of work that keeps you honest.
+
+### Lesson 33: Put the failure in the corpus first
+
+The audit listed ordinary programs that set off the highest-severity rule, and one-step variations of attacks
+that every rule missed. The tempting move is to fix the rules. The better move is to add those cases to the
+labelled corpus first and run the lab:
+
+```
+before:  precision 90%   recall 73%   (TP 19  FP 2  FN 7  TN 16)
+after:   precision 100%  recall 100%  (TP 26  FP 0  FN 0  TN 18)
+```
+
+The "before" line is the point. For six chapters the lab said 100% and 100%, and it was true of the corpus and
+false of the world, because the same person wrote the rules and the cases. A score only means something
+against cases the rule's author did not choose. Each new case is now permanent: a later change that breaks
+one shows up as a number going down.
+
+> **Q:** The corpus counts a scenario as detected if its rule fires once. One scenario has three variations.
+> What can hide?
+>
+> **A:** Two broken variations behind one working one. That is why `test_rule_variations.py` asserts each
+> variation by itself. The corpus measures the rule set; the unit tests pin the individual behaviours.
+
+### Lesson 34: Trust where a program lives, not what it is called
+
+The Linux persistence rule ignored files written by package managers, recognised by name: `apt`, `dpkg`,
+`systemd`. So malware saved as `/tmp/apt` was trusted. The Windows credential rule had already learned this
+(Lesson 22) and the Linux rule had not. A trusted writer must now run from a system folder such as
+`/usr/bin`; the same name anywhere else is reported with *higher* confidence, because pretending to be a
+system tool is itself a sign.
+
+`crontab` shows the other half of the problem. It is how people edit their own schedule and also the standard
+one-line way to persist. It cannot be trusted and it cannot be an alarm. So it is reported at medium severity
+and low confidence, with text that says both things. Severity and confidence exist for exactly this.
+
+### Lesson 35: Read the command, not the words
+
+`grep -r "systemctl stop auditd" /etc` contains the words of an attack and is a search. The tamper rule looked
+for the words anywhere in a shell's command line. It now splits the string the way a shell would
+(`_simple_commands`): quotes are honoured, `;`, `&&` and `|` separate commands, `sudo` and `VAR=value`
+prefixes are skipped, and a nested `sh -c` is opened. A pattern is only tried against a command whose
+*program* is one that can do the thing.
+
+### Lesson 36: Names can be changed; some cannot
+
+Copying `powershell.exe` to `ps.exe` defeated every rule that looked at the file name. A Windows executable
+carries the name it was built with inside the file, and Sysmon reports it as `OriginalFileName`. The agent had
+been collecting that field all along and no rule read it. `_true_name` now prefers it when it names a program
+the rules care about.
+
+### Lesson 37: A suppression is a decision about one actor
+
+"Trust Word" used to silence an entire attack chain, because Word appeared somewhere in the evidence. A
+suppression is now judged against the process that did the thing. A folder prefix means that folder (not
+`AcmeEvil` for `Acme`), `*` stays inside one folder name, and a bare file name is refused unless you say you
+mean it in any folder. Until this chapter the agent also had no way to add one; now
+`sentinel-agent config --suppress` does it, and requires a reason.
+
+### Lesson 38: Remembering across a restart
+
+The agent saves three things to a private file: the process tree, the record of what it has reported, and the
+detections the server has not yet accepted. The save happens *before* the collector's bookmark moves. If the
+agent dies between the two, it re-reads a few events (harmless, they are already reported). In the other
+order it would have moved past events whose detections were never written down.
+
+What is still lost: a chain that a multi-event rule is half way through. That state lives inside each rule,
+and saving it is future work.
+
+### Check your understanding
+
+1. Why add a failing case to the corpus before fixing the rule? (Lesson 33.)
+2. `/tmp/apt` writes a cron job. Why is the confidence higher than for `bash` doing the same? (Lesson 34.)
+3. Which of these should the tamper rule report: `bash -c 'echo "ufw disable" >> notes.txt'`,
+   `bash -c 'cd /tmp && sudo systemctl stop auditd'`? Why? (Lesson 35.)
+4. State is saved before the bookmark moves. What goes wrong in the other order? (Lesson 38.)

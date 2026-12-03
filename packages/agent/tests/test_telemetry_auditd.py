@@ -213,3 +213,67 @@ def test_collector_explains_why_it_has_nothing():
     quiet = _ctx({AUDIT_AFTER_CURSOR.name: {"stdout": ""}})
     quiet.state.set(AUDIT_STATE_KEY, "s=abc;i=1;b=def;m=1;t=1;x=1")
     assert AuditdCollector(quiet).collect() == []  # nothing new since last time is normal, not an error
+
+
+# --------------------------------------------------------------------------- forked workers (audit D-05)
+
+
+def _exec(serial: int, pid: int, ppid: int, exe: str, *argv: str) -> list[str]:
+    stamp = f"msg=audit(17319760{serial:02d}.000:{serial}):"
+    args = " ".join(f'a{i}="{a}"' for i, a in enumerate(argv or (exe,)))
+    return [f'type=SYSCALL {stamp} arch=c000003e syscall=59 success=yes ppid={ppid} pid={pid} uid=33 exe="{exe}"',
+            f'type=EXECVE {stamp} argc={len(argv) or 1} {args}']
+
+
+def _connect(serial: int, pid: int, ppid: int, exe: str) -> list[str]:
+    stamp = f"msg=audit(17319760{serial:02d}.000:{serial}):"
+    return [f'type=SYSCALL {stamp} arch=c000003e syscall=42 success=yes exit=0 ppid={ppid} pid={pid} uid=33 exe="{exe}"',
+            f"type=SOCKADDR {stamp} saddr=02000050C6336407" + "0" * 16]
+
+
+def test_shell_started_by_a_forked_worker_is_tied_to_the_server_through_proc():
+    # nginx master 100 was running before the agent; worker 101 is a fork (never execs); 102 is the shell.
+    proc = {101: ("nginx", 100), 100: ("/usr/sbin/nginx", 1)}
+    state = AuditState(resolver=proc.get)
+    (shell,) = parse_audit_log("\n".join(_exec(1, 102, 101, "/usr/bin/dash", "sh", "-c", "id")), "web1", state)
+    assert shell.parent_image == "/usr/sbin/nginx"  # the short name matched its parent's program
+    assert "linux.exec.web_server_shell" in {d.rule_id for d in Engine().feed_stream([shell])}
+
+
+def test_a_worker_seen_making_any_audited_call_is_remembered_without_proc():
+    state = AuditState()  # a saved log: there is no running system to ask
+    lines = _connect(1, 201, 200, "/usr/sbin/php-fpm8.2") + _exec(2, 202, 201, "/usr/bin/bash", "bash", "-c", "id")
+    net, shell = parse_audit_log("\n".join(lines), "web1", state)
+    assert net.kind is EventKind.NETWORK_CONNECT and shell.parent_image == "/usr/sbin/php-fpm8.2"
+    # php-fpm8.2 is what Debian and Ubuntu actually ship; the rule used to know only "php-fpm"
+    assert "linux.exec.web_server_shell" in {d.rule_id for d in Engine().feed_stream([net, shell])}
+
+
+def test_resolver_answers_are_hints_and_failures_are_harmless():
+    def broken(pid: int):
+        raise RuntimeError("proc went away")
+
+    (shell,) = parse_audit_log("\n".join(_exec(1, 302, 301, "/usr/bin/dash")), "h", AuditState(resolver=broken))
+    assert shell.parent_image is None
+    # a short name that is NOT its parent's program stays a bare name (bash under sshd is not sshd)
+    state = AuditState(resolver={401: ("bash", 400), 400: ("/usr/sbin/sshd", 1)}.get)
+    (child,) = parse_audit_log("\n".join(_exec(1, 402, 401, "/usr/bin/ls")), "h", state)
+    assert child.parent_image == "bash"
+    loop = AuditState(resolver=lambda pid: ("x", pid + 1))  # a chain that never reaches a known program
+    assert loop.image_of(1) == "x" and len(loop.images) <= 9
+
+
+def test_proc_resolver_reads_name_and_parent_from_the_fixture():
+    from sentinel_agent.telemetry.collector import proc_resolver
+    from sentinel_agent.testing import FixtureContext, linux_host
+
+    ctx = FixtureContext(linux_host(), {"files": {
+        "/proc/101/stat": "101 (nginx) S 100 100 100 0 -1 4194624 ...",
+        "/proc/101/cmdline": "nginx: worker process\0",
+        "/proc/100/stat": "100 (nginx) S 1 100 100 0 -1 ...",
+        "/proc/100/cmdline": "/usr/sbin/nginx\0-g\0daemon off;\0",
+        "/proc/7/stat": "7 (a (b) c) R 1 7 7 0",
+    }})
+    resolve = proc_resolver(ctx)
+    assert resolve(101) == ("nginx", 100) and resolve(100) == ("/usr/sbin/nginx", 1)
+    assert resolve(7) == ("a (b) c", 1) and resolve(999) is None and resolve(0) is None

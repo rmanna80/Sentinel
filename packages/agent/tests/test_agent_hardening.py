@@ -81,9 +81,10 @@ QUIET_FOREVER = CommandSpec("t.quiet", "python", ("-c", "import time; time.sleep
 
 
 def test_output_cap_stops_the_program_while_it_is_still_writing(fake_resolve):
-    import resource
+    if os.name == "posix":
+        import resource
 
-    before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss if os.name == "posix" else 0
+        before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     start = time.monotonic()
     with pytest.raises(CommandFailed, match="more than 1000000 bytes"):
         SafeCommandRunner([FLOOD]).run(FLOOD)
@@ -184,7 +185,7 @@ def test_private_key_files_are_never_opened_whatever_they_are_called(tmp_path):
         assert is_key_material_name(name)
         with pytest.raises(PathNotAllowed):
             ctx.read_text(str(project / name))
-    (project / "settings.py").write_text("DEBUG = True\n")
+    (project / "settings.py").write_bytes(b"DEBUG = True\n")
     assert ctx.read_text(str(project / "settings.py")) == "DEBUG = True\n"
     assert not is_key_material_name("id_rsa.pub") and not is_key_material_name("keyboard.py")
 

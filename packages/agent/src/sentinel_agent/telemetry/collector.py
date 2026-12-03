@@ -19,6 +19,7 @@ Collectors never execute anything from the events they read; they only normalize
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Protocol
 from xml.etree.ElementTree import ParseError
@@ -58,6 +59,8 @@ class _Context(Protocol):  # the slice of CheckContext a collector needs
     def run(self, spec: Any, **params: Any) -> Any: ...
 
     def run_json(self, spec: Any, **params: Any) -> Any: ...
+
+    def read_text(self, path: str, max_bytes: int = ...) -> str: ...
 
 
 class Collector(ABC):
@@ -139,6 +142,35 @@ class ExportCollector(Collector):
         return parse_sysmon_log(self.path.read_text(encoding="utf-8", errors="replace"))
 
 
+def proc_resolver(ctx: _Context) -> Callable[[int], tuple[str | None, int | None] | None]:
+    """Ask ``/proc`` what a PID is running and who its parent is. Read-only, two small files per PID.
+
+    ``/proc/<pid>/stat`` gives the short process name and the parent PID and is readable for any process.
+    The first argument in ``/proc/<pid>/cmdline`` is used only when it is an absolute path; servers such as
+    nginx overwrite their arguments with a title ("nginx: worker process"), and then the short name is all
+    there is. Both values are set by the process itself, so they are a hint for lineage, not an identity.
+    """
+    def resolve(pid: int) -> tuple[str | None, int | None] | None:
+        if pid <= 0:
+            return None
+        try:
+            stat = ctx.read_text(f"/proc/{pid}/stat", 4096)
+        except Exception:  # gone, hidden (hidepid) or outside what this context may read
+            return None
+        head, _, rest = stat.rpartition(")")  # the name may itself contain spaces and parentheses
+        name: str | None = head.partition("(")[2] or None
+        fields = rest.split()
+        ppid = int(fields[1]) if len(fields) > 1 and fields[1].isdigit() else None
+        try:
+            first = ctx.read_text(f"/proc/{pid}/cmdline", 4096).split("\0", 1)[0]
+        except Exception:
+            first = ""
+        if first.startswith("/") and "\n" not in first and len(first) <= 1024:
+            name = first
+        return name, ppid
+    return resolve
+
+
 class AuditdCollector(Collector):
     """Read new kernel audit records from the systemd journal and translate them (Linux)."""
 
@@ -147,6 +179,8 @@ class AuditdCollector(Collector):
     def __init__(self, ctx: _Context, audit_state: AuditState | None = None) -> None:
         self.ctx = ctx
         self.audit_state = audit_state if audit_state is not None else AuditState()
+        if self.audit_state.resolver is None:
+            self.audit_state.resolver = proc_resolver(ctx)
 
     def collect(self) -> list[TelemetryEvent]:
         cursor = self.ctx.state.get(AUDIT_STATE_KEY)

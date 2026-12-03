@@ -13,6 +13,7 @@ exceptions for your own machines belong.
 from __future__ import annotations
 
 import re
+import shlex
 
 from sentinel_core.models import Confidence, Severity
 from sentinel_core.telemetry import EventKind, TelemetryEvent
@@ -26,12 +27,30 @@ _STAGING_PREFIXES = ("/tmp/", "/var/tmp/", "/dev/shm/", "/run/shm/")
 _PACKAGE_MANAGERS = frozenset({
     "dpkg", "apt", "apt-get", "aptitude", "unattended-upgrade", "unattended-upgrades", "rpm", "dnf", "yum",
     "pacman", "zypper", "snapd", "snap", "systemd", "systemctl", "packagekitd", "flatpak", "ansible-playbook",
-    "puppet", "chef-client", "salt-minion", "cloud-init", "update-rc.d", "crontab", "cron", "anacron",
+    "puppet", "chef-client", "salt-minion", "cloud-init", "update-rc.d", "cron", "anacron", "dockerd", "containerd",
 })
+# A trusted writer is trusted by where it is installed, not by what it is called: /tmp/apt is not apt.
+_SYSTEM_PROGRAM_DIRS = ("/usr/bin/", "/usr/sbin/", "/usr/lib/", "/usr/libexec/", "/bin/", "/sbin/", "/lib/",
+                        "/snap/", "/opt/puppetlabs/", "/usr/local/sbin/")
+# Names editors and package tools give a file while they are still writing it.
+_SCRATCH_FILE = re.compile(r"(?:^\.|~$|\.sw[a-z]$|\.tmp$|\.dpkg-(?:new|old|tmp)$|\.rpm(?:new|save)$)")
+
+
+def _trusted_writer(image: str) -> bool:
+    return _basename(image) in _PACKAGE_MANAGERS and image.startswith(_SYSTEM_PROGRAM_DIRS)
+
 # Dedicated web servers only: general-purpose runtimes (node, java, python) spawn shells too often to be a signal.
 _WEB_SERVERS = frozenset({
     "nginx", "apache2", "httpd", "lighttpd", "caddy", "php-fpm", "php-cgi", "uwsgi", "gunicorn", "tomcat",
 })
+
+
+# Real binaries carry versions and variants: php-fpm8.2, php-cgi8.1, httpd.worker, gunicorn3, tomcat9.
+_WEB_SERVER_NAME = re.compile(r"^(?:php-fpm|php-cgi|httpd|apache2|gunicorn|uwsgi|tomcat)[\w.\-]{0,12}$")
+
+
+def _is_web_server(name: str) -> bool:
+    return name in _WEB_SERVERS or _WEB_SERVER_NAME.match(name) is not None
 
 
 def _cmd(event: TelemetryEvent) -> str:
@@ -48,8 +67,11 @@ def _in_staging(path: str | None) -> bool:
 
 # --------------------------------------------------------------------------- execution
 
+# The receiving end may be written with its path (/bin/sh) and need not be a shell: Python, Perl and Ruby
+# run what they are fed just the same. `bash <(curl ...)` is the same thing without a pipe.
 _PIPE_TO_SHELL = re.compile(
-    r"\b(?:curl|wget|fetch)\b[^|;&]*\|\s*(?:sudo\s+)?(?:ba|da|z|k)?sh\b", re.IGNORECASE)
+    r"\b(?:curl|wget|fetch)\b[^|;&]*\|\s*(?:sudo\s+)?(?:[\w./-]*/)?(?:(?:ba|da|z|k)?sh|python[\d.]*|perl|ruby)\b|"
+    r"\b(?:ba|z|k)?sh\s+<\(\s*(?:curl|wget)\b", re.IGNORECASE)
 _REVERSE_SHELL = re.compile(
     r"/dev/(?:tcp|udp)/\d|"                                  # bash -i >& /dev/tcp/1.2.3.4/4444
     r"\b(?:nc|ncat|netcat)\b[^|;&]*\s-(?:\w*e|c)\s|"           # nc -e /bin/sh
@@ -132,7 +154,7 @@ class LinuxWebServerShell(Rule):
         if not _is_linux_exec(event) or _basename(event.image) not in SHELLS:
             return
         parent = _basename(event.parent_image)
-        if parent not in _WEB_SERVERS:
+        if not _is_web_server(parent):
             return
         emit(self._detect(
             tree=tree, events=[event], primary_guid=event.process_guid,
@@ -152,7 +174,8 @@ class LinuxWebServerShell(Rule):
 _PERSISTENCE_PATHS: tuple[tuple[re.Pattern[str], str, tuple[str, ...]], ...] = (
     (re.compile(r"^(?:/etc/cron\.(?:d|hourly|daily|weekly|monthly)/|/etc/crontab$|/var/spool/cron/)"),
      "a scheduled (cron) job", ("T1053.003",)),
-    (re.compile(r"^(?:/etc|/usr/lib|/lib)/systemd/system/.+\.(?:service|timer|socket)$|/\.config/systemd/user/"),
+    (re.compile(r"^(?:/etc|/usr/lib|/lib)/systemd/system/.+\.(?:service|timer|socket)(?:\.d/[^/]+\.conf)?$|"
+                r"/\.config/systemd/user/"),
      "a systemd unit", ("T1543.002",)),
     (re.compile(r"/\.ssh/authorized_keys2?$"), "an SSH authorized_keys file", ("T1098.004",)),
     (re.compile(r"^/etc/ld\.so\.preload$"), "the dynamic loader's preload list", ("T1574.006",)),
@@ -163,6 +186,8 @@ _PERSISTENCE_PATHS: tuple[tuple[re.Pattern[str], str, tuple[str, ...]], ...] = (
 def _persistence_target(path: str | None) -> tuple[str, tuple[str, ...]] | None:
     if not path:
         return None
+    if _SCRATCH_FILE.search(path.rsplit("/", 1)[-1]):
+        return None  # .x.swp, x~, x.dpkg-new: a file being edited or unpacked, not the thing that will run
     for pattern, what, techniques in _PERSISTENCE_PATHS:
         if pattern.search(path):
             return what, techniques
@@ -186,9 +211,19 @@ class LinuxPersistence(Rule):
             return
         node = tree.get(event.process_guid)
         image = event.image or (node.image if node else "")
-        if _basename(image) in _PACKAGE_MANAGERS:
+        if _trusted_writer(image):
             return
         what, techniques = target
+        # crontab(1) is how people edit their own schedule and also the one-line way to persist
+        # (`echo ... | crontab -`). It cannot be silenced, so it is reported, at a level that says "look".
+        own_tool = _basename(image) == "crontab" and image.startswith(_SYSTEM_PROGRAM_DIRS)
+        impostor = _basename(image) in _PACKAGE_MANAGERS and not own_tool
+        note = ("The crontab command changed a user's schedule. That is routine when you did it; it is also the "
+                "usual one-line way to make something run again." if own_tool else
+                "The program is named like a system tool but does not run from a system folder, which is how "
+                "malware hides." if impostor else
+                "Package managers and configuration tools are excluded; an editor or shell writing here is "
+                "normal when you did it yourself.")
         emit(self._detect(
             tree=tree, events=[event], primary_guid=event.process_guid,
             summary=f"{_basename(image) or 'a process'} created {event.file_path}",
@@ -196,10 +231,11 @@ class LinuxPersistence(Rule):
                 f"{_basename(image) or 'A process'} ({image or 'unknown program'}) created {what}:\n"
                 f"    {event.file_path}\n"
                 "A file here makes a program run again at boot, at login or on a schedule, so it is a common "
-                "way for an intruder to keep access. Package managers and configuration tools are excluded; "
-                "an editor or shell writing here is normal when you did it yourself."
+                f"way for an intruder to keep access. {note}"
             ),
             dedup_key=f"{self.id}:{event.file_path}", technique_ids=techniques,
+            severity=Severity.MEDIUM if own_tool else None,
+            confidence=Confidence.LOW if own_tool else (Confidence.HIGH if impostor else None),
         ))
 
 
@@ -208,16 +244,64 @@ class LinuxPersistence(Rule):
 # (programs that can do it, what the command line looks like, what happened, techniques). A pattern is only
 # tried when the program being run is one of the named ones or a shell, so the same words inside an unrelated
 # program's arguments (a commit message, a search string) are never read as the action itself.
+# A security service by its exact unit name: "ufw" but not "ufw-helper", "auditd" but not "auditd-docs".
+_SECURITY_SERVICE = r"(?:(?:auditd|apparmor|ufw|firewalld)(?:\.service)?(?![\w.-])|(?:falco|clamav)[\w-]*)"
+_SHELL_BUILTINS = frozenset({"history", "unset", "export", "set"})
+
+
+def _simple_commands(text: str, depth: int = 0) -> list[tuple[str, str]]:
+    """Split a shell command string into (program, text) for each simple command in it.
+
+    ``grep -r "systemctl stop auditd" /etc`` is one command, grep, however alarming its argument. Reading the
+    words anywhere in the string is how a search or a commit message gets reported as an attack. Quoting is
+    honoured, pipes and ``;`` ``&&`` ``||`` separate commands, ``sudo`` and ``VAR=value`` prefixes are
+    skipped, and a nested ``sh -c '...'`` is opened (three levels at most). Unparseable text yields nothing.
+    """
+    try:
+        lexer = shlex.shlex(text[:8192], posix=True, punctuation_chars=True)
+        lexer.whitespace_split = True
+        tokens = list(lexer)
+    except ValueError:
+        return []
+    out: list[tuple[str, str]] = []
+    group: list[str] = []
+    for token in [*tokens, ";"]:
+        if token and not token.strip(";&|()<>"):  # an operator
+            words = list(group)
+            group = []
+            while words and (words[0].rsplit("/", 1)[-1] in ("sudo", "env", "nohup", "exec") or
+                             (re.match(r"^[A-Za-z_]\w*=", words[0]) and len(words) > 1)):
+                words.pop(0)
+            if not words:
+                continue
+            program = words[0].rsplit("/", 1)[-1]
+            if re.match(r"^[A-Za-z_]\w*=", words[0]):
+                program = "set"  # a bare assignment such as HISTFILE=/dev/null
+            if program in SHELLS and "-c" in words[1:] and depth < 3:
+                inner = words[words.index("-c", 1) + 1:][:1]
+                out.extend(_simple_commands(inner[0], depth + 1) if inner else [])
+            else:
+                out.append((program, " ".join(words)))
+        else:
+            group.append(token)
+    return out
+
+
 _TAMPER: tuple[tuple[frozenset[str], re.Pattern[str], str, tuple[str, ...]], ...] = (
     (frozenset({"auditctl"}), re.compile(r"\bauditctl\b.*\s-(?:e\s+0|D)\b"),
      "kernel auditing was switched off or its rules were deleted", ("T1562.001",)),
-    (frozenset({"systemctl", "service"}),
-     re.compile(r"\b(?:stop|disable|mask)\b.*\b(?:auditd|apparmor|ufw|firewalld|falco|clamav\S*)"),
+    (frozenset({"systemctl"}),
+     re.compile(r"\b(?:stop|disable|mask)\b.*(?<![\w.-])" + _SECURITY_SERVICE),
      "a security service was stopped or disabled", ("T1562.001",)),
+    (frozenset({"service"}), re.compile(r"\bservice\s+" + _SECURITY_SERVICE + r"\s+stop\b"),
+     "a security service was stopped", ("T1562.001",)),
+    (frozenset({"pkill", "killall"}), re.compile(r"\b(?:pkill|killall)\b.*(?<![\w.-])" + _SECURITY_SERVICE),
+     "a security service was killed", ("T1562.001",)),
     (frozenset({"ufw", "iptables", "ip6tables", "nft"}),
-     re.compile(r"\bufw\s+disable\b|\bip6?tables\b.*\s-F\b|\bnft\s+flush\s+ruleset\b"),
+     re.compile(r"\bufw\s+disable\b|\bip6?tables\b.*\s(?:-F|--flush)\b|\bnft\s+flush\s+ruleset\b"),
      "the firewall was switched off", ("T1562.004",)),
-    (frozenset({"setenforce", "aa-disable", "aa-teardown"}), re.compile(r"\bsetenforce\s+0\b|\baa-(?:disable|teardown)\b"),
+    (frozenset({"setenforce", "aa-disable", "aa-teardown"}),
+     re.compile(r"\bsetenforce\s+(?:0|permissive)\b|\baa-(?:disable|teardown)\b", re.IGNORECASE),
      "mandatory access control was switched off", ("T1562.001",)),
     (frozenset(), re.compile(r"\bhistory\s+-c\b|\bunset\s+HISTFILE\b|HISTFILE=/dev/null|HISTSIZE=0\b"),
      "shell history was cleared or disabled", ("T1070.003",)),  # shell built-ins: only ever seen inside `sh -c`
@@ -245,8 +329,11 @@ class LinuxDefenseTamper(Rule):
             return
         cmd = _cmd(event)
         program = _basename(event.image)
+        # What is actually being run: the program itself, or for `sh -c "..."` each command inside the string.
+        running = _simple_commands(cmd) if program in SHELLS else [(program, cmd)]
         for programs, pattern, what, techniques in _TAMPER:
-            if (program in programs or program in SHELLS) and pattern.search(cmd):
+            names = programs or _SHELL_BUILTINS
+            if any(name in names and pattern.search(text) for name, text in running):
                 emit(self._detect(
                     tree=tree, events=[event], primary_guid=event.process_guid,
                     summary=what[0].upper() + what[1:],

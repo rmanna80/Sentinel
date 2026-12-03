@@ -195,6 +195,27 @@ def _archive_and_office_saves() -> Scenario:
                     description="Bulk file writes by an archiver, a sync client and a compiler.")
 
 
+def _tools_that_append_an_extension() -> Scenario:
+    """Ordinary programs that write "<name>.<ext>.<something>" in bulk. Each of these used to fire the
+    highest-severity rule (audit finding D-08)."""
+    b = StreamBuilder(step=timedelta(milliseconds=200))
+    cases = [
+        ("U", r"C:\Program Files\Unity\Editor\Unity.exe", r"C:\dev\game\Assets\Script{i}.cs.meta"),
+        ("N", r"C:\Program Files\nodejs\node.exe", r"C:\dev\web\dist\chunk{i}.js.br"),
+        ("Z", SEVENZIP, r"C:\Users\sam\AppData\Local\Temp\7z{i}\word\_rels\document.xml.rels"),
+        ("G", r"C:\Program Files (x86)\GnuPG\bin\gpg.exe", rf"{DOCS}\f{{i}}.pdf.gpg"),
+        ("I", r"C:\Program Files\ImageTool\convert.exe", r"C:\Users\sam\Pictures\p{i}.jpg.webp"),
+        ("B", r"C:\Program Files\Backup\rotate.exe", r"D:\backups\db{i}.sql.1"),
+        ("T", r"C:\Program Files\Sync\sync.exe", rf"{DOCS}\.f{{i}}.csv.Ab3xQ9"),
+    ]
+    for guid, image, pattern in cases:
+        for i in range(30):
+            b.file_write(guid, pattern.format(i=i), image=image)
+    return Scenario("tools_that_append_an_extension", BENIGN, b.events,
+                    description="A game editor, a bundler, an archiver, gpg, an image converter, log rotation "
+                                "and a sync tool's temporary files.")
+
+
 def _debugger_remote_thread() -> Scenario:
     b = StreamBuilder()
     b.remote_thread("V", NOTEPAD, image=r"C:\Program Files\Microsoft Visual Studio\Common7\IDE\devenv.exe")
@@ -209,5 +230,6 @@ def tradecraft_corpus() -> list[Scenario]:
         _certutil_download(), _mshta_remote_script(), _bitsadmin_download(), _remote_thread_from_script_host(),
         _shadow_copies_deleted(), _mass_encryption(),
         _defender_reads_lsass(), _admin_schedules_task(), _wmi_logging_consumer(), _certutil_ordinary_use(),
-        _shadow_copy_listing(), _archive_and_office_saves(), _debugger_remote_thread(),
+        _shadow_copy_listing(), _archive_and_office_saves(), _tools_that_append_an_extension(),
+        _debugger_remote_thread(),
     ]

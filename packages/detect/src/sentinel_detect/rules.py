@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import ipaddress
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -43,6 +44,9 @@ OFFICE_APPS = frozenset({
     "winword.exe", "excel.exe", "powerpnt.exe", "outlook.exe",
     "msaccess.exe", "mspub.exe", "onenote.exe", "visio.exe",
 })
+# What a document should never start: shells, script hosts, and the Windows tools used to run code for them.
+OFFICE_CHILD_WATCHLIST = INTERPRETERS | LOLBINS | frozenset({"wmic.exe", "bash.exe", "wsl.exe"})
+_WATCHED_NAMES = OFFICE_CHILD_WATCHLIST
 # Substrings (normalised, forward-slash, lower-case) that mark a user-writable staging location.
 SUSPICIOUS_PATH_MARKERS = (
     "/appdata/local/temp/", "/windows/temp/", "/temp/", "/downloads/",
@@ -56,6 +60,19 @@ def _norm(path: str | None) -> str:
 
 def _is_interpreter(image: str | None) -> bool:
     return _basename(image) in INTERPRETERS
+
+
+def _true_name(event: TelemetryEvent) -> str:
+    """The program's name, seeing through a rename.
+
+    A Windows executable carries the name it was built with (``OriginalFileName``) inside the file, and Sysmon
+    reports it. Copying powershell.exe to ps.exe changes the path and nothing else, so when that embedded
+    name is a program these rules care about, it wins over the file name.
+    """
+    original = event.details.get("original_file_name")
+    if isinstance(original, str) and original.lower() in _WATCHED_NAMES:
+        return original.lower()
+    return _basename(event.image)
 
 
 def _is_office(image: str | None) -> bool:
@@ -80,13 +97,14 @@ def _is_external_ip(ip: str | None) -> bool:
 def _is_outbound_external(event: TelemetryEvent) -> bool:
     return (
         event.kind is EventKind.NETWORK_CONNECT
-        and (event.direction or "outbound") == "outbound"
+        and (event.direction or "outbound").lower() == "outbound"
         and _is_external_ip(event.dest_ip)
     )
 
 
 # Autorun locations. A write here means "run this again automatically" — persistence.
-_AUTORUN_MARKERS = ("/currentversion/run", "/currentversion/runonce", "/currentversion/policies/explorer/run")
+# The key must BE one of these (or a value under it): ...\RunNotification and ...\RunMRU start nothing.
+_AUTORUN_KEY = re.compile(r"/currentversion/(?:run|runonce|runonceex|runservices|policies/explorer/run)(?:/|$)")
 _WINLOGON_MARKER = "/currentversion/winlogon"
 _WINLOGON_VALUES = frozenset({"shell", "userinit"})
 
@@ -95,7 +113,7 @@ def _is_autorun(event: TelemetryEvent) -> bool:
     if event.kind is not EventKind.REGISTRY_SET:
         return False
     path = _norm(event.registry_path)
-    if any(marker in path for marker in _AUTORUN_MARKERS):
+    if _AUTORUN_KEY.search(path):
         return True
     return _WINLOGON_MARKER in path and (event.registry_value or "").lower() in _WINLOGON_VALUES
 
@@ -207,11 +225,14 @@ class OfficeSpawnsInterpreter(Rule):
     technique_ids = ("T1566", "T1204.002", "T1059")
 
     def observe(self, event: TelemetryEvent, tree: ProcessTree, emit: Emit) -> None:
-        if event.kind is not EventKind.PROCESS_CREATE or not _is_interpreter(event.image):
+        if event.kind is not EventKind.PROCESS_CREATE or not _is_office(event.parent_image):
             return
-        if not _is_office(event.parent_image):
+        child = _true_name(event)
+        if child not in OFFICE_CHILD_WATCHLIST:
             return
-        parent, child = _basename(event.parent_image), _basename(event.image)
+        parent = _basename(event.parent_image)
+        if child != _basename(event.image):
+            child = f"{child} (renamed to {_basename(event.image)})"
         summary = f"{parent} spawned {child}"
         explanation = (
             f"{parent} ({event.parent_image}) created {child} ({event.image}). Office applications open "

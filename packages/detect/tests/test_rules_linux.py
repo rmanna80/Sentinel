@@ -85,7 +85,8 @@ def test_persistence_locations_fire_with_their_technique(path, technique):
 
 @pytest.mark.parametrize(("path", "image"), [
     ("/etc/cron.d/certbot", "/usr/bin/dpkg"), ("/usr/lib/systemd/system/x.service", "/usr/bin/apt-get"),
-    ("/etc/systemd/system/x.service.d/override.conf", "/usr/bin/vim"),  # a drop-in, not a unit
+    # A drop-in (x.service.d/override.conf) used to be listed here as "not a unit". It can replace the
+    # command a service runs, so it is persistence and is now reported: see test_rule_variations.py (D-14).
     ("/home/sam/.ssh/known_hosts", "/usr/bin/ssh"), ("/etc/cron.d.bak/x", BASH), ("/home/sam/cron.d/x", BASH),
     ("/etc/systemd/system.conf", BASH),
 ])

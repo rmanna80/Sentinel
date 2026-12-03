@@ -13,6 +13,7 @@ import logging
 from collections import Counter
 from collections.abc import Callable, Iterable
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from sentinel_core.telemetry import Detection, TelemetryEvent
 
@@ -91,6 +92,39 @@ class Engine:
         cutoff = now - self.dedup_window
         for key in [k for k, last in self._last_emit.items() if last < cutoff]:
             del self._last_emit[key]
+
+    # ------------------------------------------------------------------ surviving a restart
+    STATE_VERSION = 1
+
+    def snapshot(self, max_processes: int = 20_000) -> dict[str, Any]:
+        """What the engine must remember across a restart, as plain data.
+
+        Two things: the process tree (so a process that started before the restart still has its ancestry)
+        and the record of what was already reported (so the same behaviour is not reported twice). Chains a
+        multi-event rule was half way through are *not* included: a restart still forgets those.
+        """
+        return {
+            "version": self.STATE_VERSION,
+            "tree": self.tree.to_state(max_processes),
+            "reported": {key: ts.isoformat() for key, ts in self._last_emit.items()},
+        }
+
+    def restore(self, state: Any) -> tuple[int, int]:
+        """Load a :meth:`snapshot`. Returns (processes, reported keys) restored; ignores anything malformed."""
+        if not isinstance(state, dict) or state.get("version") != self.STATE_VERSION:
+            return 0, 0
+        processes = self.tree.load_state(state.get("tree"))
+        reported = 0
+        entries = state.get("reported")
+        for key, stamp in (entries.items() if isinstance(entries, dict) else ()):
+            try:
+                when = datetime.fromisoformat(stamp)
+            except (TypeError, ValueError):
+                continue
+            if isinstance(key, str) and len(key) <= 1024 and when.tzinfo is not None:
+                self._last_emit[key] = when
+                reported += 1
+        return processes, reported
 
     def feed_stream(self, events: Iterable[TelemetryEvent]) -> list[Detection]:
         """Replay a whole stream. Events are sorted by (time, sequence) so ordering is deterministic."""

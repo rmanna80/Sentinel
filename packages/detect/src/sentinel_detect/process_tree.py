@@ -15,7 +15,8 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
+from typing import Any
 
 from sentinel_core.telemetry import EventKind, ProcessSnapshot, TelemetryEvent
 
@@ -134,3 +135,52 @@ class ProcessTree:
 
     def snapshot(self, guid: str | None) -> list[ProcessSnapshot]:
         return [node.snapshot() for node in self.ancestry(guid)]
+
+    # ------------------------------------------------------------------ surviving a restart
+    def to_state(self, limit: int = 20_000) -> list[dict[str, Any]]:
+        """The newest ``limit`` processes as plain data, oldest first, for saving between runs."""
+        nodes = list(self._nodes.values())[-limit:]
+        return [{
+            "g": n.process_guid, "p": n.pid, "i": n.image, "c": n.command_line, "u": n.user, "pg": n.parent_guid,
+            "pi": n.parent_image, "s": n.start_ts.isoformat() if n.start_ts else None,
+            "x": n.exit_ts.isoformat() if n.exit_ts else (True if n.exited else None), "y": n.synthesized,
+        } for n in nodes]
+
+    def load_state(self, rows: Any) -> int:
+        """Restore what :meth:`to_state` saved. The file is on disk and may be damaged or edited, so every
+        row is checked and a bad one is skipped; nothing here can raise because of its content."""
+        loaded = 0
+        if not isinstance(rows, list):
+            return 0
+        for row in rows[-self.max_nodes:]:
+            try:
+                guid, pid = row["g"], row["p"]
+                if not isinstance(guid, str) or not 0 < len(guid) <= 128 or not isinstance(pid, int) or pid < 0:
+                    continue
+                exit_mark = row.get("x")
+                node = ProcessNode(
+                    process_guid=guid, pid=pid, image=_text(row.get("i"), 1024) or "",
+                    command_line=_text(row.get("c"), NODE_COMMAND_LINE_MAX), user=_text(row.get("u"), 256),
+                    parent_guid=_text(row.get("pg"), 128), parent_image=_text(row.get("pi"), 1024),
+                    start_ts=_when(row.get("s")), exited=bool(exit_mark),
+                    exit_ts=_when(exit_mark) if isinstance(exit_mark, str) else None,
+                    synthesized=bool(row.get("y")),
+                )
+            except (KeyError, TypeError, ValueError, AttributeError):
+                continue
+            self._put(node)
+            if node.exited:
+                self._exited[node.process_guid] = None
+            loaded += 1
+        return loaded
+
+
+def _text(value: Any, limit: int) -> str | None:
+    return value[:limit] if isinstance(value, str) else None
+
+
+def _when(value: Any) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    parsed = datetime.fromisoformat(value)
+    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)

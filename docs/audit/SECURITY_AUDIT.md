@@ -1,6 +1,6 @@
 # Security audit
 
-Date: 2026-12-03. Every finding from the four reports in [findings/](findings/), with its current state.
+Date: 2026-12-03 (states updated after the Phase 2 work the same day). Every finding from the four reports in [findings/](findings/), with its current state.
 The reports hold the evidence and the reasoning; this file is the register.
 
 **Verified** means reproduced by running code on this branch. **Hypothetical** means it could not be run
@@ -24,7 +24,7 @@ tests were written to fail on the old code.
 | D-02 | Detections were dropped for good if the POST that carried them failed, because the engine had already marked them as reported. | Yes | **Fixed.** The agent keeps an outbox (bounded at 2,000) and sends it until the server accepts it; the server accepts a repeat without counting it twice. | `agent/tests/test_telemetry_pump.py`, `server/tests/test_behavior.py` |
 | D-03 | A full process tree scanned every node on each insert: 16 to 55 process creations per second. | Yes | **Fixed.** Eviction is constant time; capacity raised to 100,000. | `detect/tests/test_engine_hardening.py` |
 | D-04 | Dismissing a detection hid every later occurrence with the same key, permanently. | Yes | **Fixed.** A dismissed detection that recurs after 24 quiet hours is reopened and the user is notified. | `server/tests/test_behavior.py` |
-| D-05 | On Linux, a `fork` without `exec` breaks the parent chain, so lineage rules miss children of forking servers. | Yes on crafted records; not on a live kernel | **Open.** Needs the collector to follow `clone`/`fork` records; scheduled in Phase 2. | none |
+| D-05 | On Linux, a `fork` without `exec` breaks the parent chain, so lineage rules miss children of forking servers. | Yes on crafted records; not on a live kernel | **Fixed.** Every audited call teaches the collector which program a PID runs, and an unknown parent is looked up in `/proc`; versioned names such as `php-fpm8.2` are recognised. Not yet confirmed against a live kernel. | `agent/tests/test_telemetry_auditd.py` |
 | D-06 | Sigma wildcard values compiled to nested `.*`: one 8 KB command line could hold the agent for minutes to hours. Sigma import is off by default. | Yes | **Fixed.** Wildcards use a matcher with a fixed worst case; a regular expression that repeats a repeating group is refused at import. | `detect/tests/test_engine_hardening.py` |
 | DA-01 | Verification signed whatever chain head it found, so a rewritten audit log with its signatures deleted came back "verified". | Yes | **Fixed.** The last sealed position is kept outside the database next to the signing key; each entry carries a keyed tag; only a head that extends the anchored one is signed. | `server/tests/test_audit_anchor.py` (12 attacks) |
 | DA-02 | Clearing sequence numbers made the server re-chain and re-sign altered rows. | Yes | **Fixed** by the same change. | `server/tests/test_audit_anchor.py` |
@@ -45,20 +45,20 @@ tests were written to fail on the old code.
 | AG-11 | Record-count caps are not aligned with the 8 MB output cap; a read that goes over never advances its cursor. | Hypothetical (depends on real record sizes) | **Open.** |
 | AG-12 | The install script takes `uv` from `PATH`, works in a temporary folder and installs without hash checking. | Yes (reading); exploitation hypothetical | **Open.** |
 | D-07 | One far-future timestamp expired or pinned every rule's state. | Yes | **Fixed.** Events more than a day ahead of the clock are dropped and counted. |
-| D-08 | The mass-encryption rule fires on ordinary tools that write many files with a new extension. | Yes | **Open.** Phase 2. |
+| D-08 | The mass-encryption rule fires on ordinary tools that write many files with a new extension. | Yes | **Fixed.** Source and data formats are no longer "documents"; known second extensions, numeric suffixes and hidden temporary names are ignored. Seven ordinary tools added to the corpus. |
 | D-09 | CPU-heavy paths reachable from ordinary or hostile streams. | Yes | **Open** apart from D-03 and D-06. |
 | D-10 | Unbounded maps in the engine. | Yes | **Fixed in part.** The repeat-suppression map is pruned and stored command lines are capped; per-rule state has not all been bounded. |
-| D-11 | Engine state is memory only; a restart forgets chains in progress. | Yes | **Open.** Phase 2. |
+| D-11 | Engine state is memory only; a restart forgets chains in progress. | Yes | **Fixed in part.** The process tree, the record of what was reported and undelivered detections are saved to a private file and restored at start. Chains a multi-event rule is half way through are still lost on restart. Test: `test_telemetry_persist.py`. |
 | D-12 | Detection ingestion counted repeats, cut silently at 500 and stored unbounded evidence. | Yes | **Fixed.** Over 500 is refused with 413 (the agent sends in batches of 100); evidence is capped at 50 events, 32 tree entries and 256 KB. |
 | D-13 | The auditd reader drops events at read boundaries and cannot see file modification. | Yes on crafted records | **Open.** |
-| D-14 | Linux persistence rule trusts by file name, including `crontab`. | Yes | **Open.** |
+| D-14 | Linux persistence rule trusts by file name, including `crontab`. | Yes | **Fixed.** Trusted writers must run from a system folder; `crontab` is reported at low confidence; unit drop-ins are covered; editor scratch files are ignored. |
 | D-15 | Lineage rules can be evaded by depth, duplicates and ordering. | Yes | **Open.** |
-| D-16 | Suppression matches more than it reads, and the agent cannot configure it. | Yes | **Open.** |
-| D-17 | Built-in rules miss trivial variations. | Yes | **Open.** |
-| D-18 | Built-in rules fire on some ordinary activity. | Yes | **Open.** |
+| D-16 | Suppression matches more than it reads, and the agent cannot configure it. | Yes | **Fixed.** Only the acting process is judged (its parent on request); a prefix is a folder; `*` stays in one folder; bare names and all-wildcard patterns are refused; `sentinel-agent config --suppress` manages the list. Managing it from the dashboard is still open. |
+| D-17 | Built-in rules miss trivial variations. | Yes | **Fixed in part.** Covered now: renamed interpreters (by embedded original name), Office starting rundll32/regsvr32/msbuild/wmic, capitalised direction, download piped to `/bin/sh` or Python, process substitution, `--flush`, `setenforce Permissive`, `service X stop`, `pkill`. Still open: 8.3 short names, quoted or Unicode-dash flags, proxy egress in the chain rule, LSASS variants. |
+| D-18 | Built-in rules fire on some ordinary activity. | Yes | **Fixed in part.** Fixed: look-alike registry keys, shell strings that only mention a command, similar unit names, editor swap files. Still open: per-user installers writing Run keys, the Windows LOLBin and LSASS cases, Defender values of unknown type. |
 | D-19 | The Sigma importer accepts some rules that can never match. | Yes | **Open.** |
 | D-20 | Collector throughput ceiling and silent lag. | Arithmetic verified; effect hypothetical | **Open.** Needs measuring on Windows. |
-| D-21 | The lab's latency and throughput figures do not measure what the documentation says. | Yes | **Open.** The baseline in this folder states what was actually measured. |
+| D-21 | The lab's latency and throughput figures do not measure what the documentation says. | Yes | **Fixed.** The lab labels recorded time as such, counts alerts (not only scenarios) on benign cases, and adds a replay of the corpus against a full process tree. |
 | DA-03 | Score showed 100 and "complete" when no software had been checked for vulnerabilities. | Yes | **Fixed.** The score now carries a stated limit. Test: `test_score_caveats.py`. |
 | DA-04 | Score kept using a scan of any age and skipped failed scans. | Yes | **Fixed.** No score is shown when the basis scan is over 30 days old; newer failed scans are reported. |
 | DA-05 | Exact-version product identifiers in NVD data can mark older versions "not affected". | Code behaviour yes; NVD data shape not checked offline | **Open.** Phase 6. |

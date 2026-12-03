@@ -38,7 +38,7 @@ import logging
 import re
 import shlex
 from collections import OrderedDict
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -55,6 +55,7 @@ _HEX = re.compile(r"^(?:[0-9A-Fa-f]{2})+$")
 # connect(2) by architecture, as the kernel numbers it. execve is recognised by its EXECVE record instead.
 _CONNECT = {"c000003e": 42, "c00000b7": 203, "40000028": 283, "40000003": 362}
 MAX_TRACKED_PIDS = 50_000
+MAX_FORK_DEPTH = 8  # how far up a chain of forks to look for a program we know
 
 
 @dataclass
@@ -68,24 +69,63 @@ class AuditRecord:
 
 @dataclass
 class AuditState:
-    """Which process identity each PID currently has, and its executable. Kept across batches."""
+    """Which process identity each PID currently has, and its executable. Kept across batches.
+
+    The audit rules record program starts, not forks, and most servers do their work in forked workers: an
+    nginx worker, an Apache child or a php-fpm pool member never calls ``execve``. Without help such a PID has
+    no known program, and "a web server started a shell" can never match, because the shell's parent is the
+    worker. Two things fill the gap: every audited call names the program that made it (``exe=``), which is
+    remembered; and ``resolver``, when set, asks the running system about a PID we have never seen.
+    """
 
     guids: OrderedDict[int, str] = field(default_factory=OrderedDict)
     images: dict[int, str] = field(default_factory=dict)
     seq: int = 0
+    # pid -> (program path or bare name, parent pid) for a process alive now; None when it cannot be told.
+    resolver: Callable[[int], tuple[str | None, int | None] | None] | None = None
 
     def identity(self, pid: int) -> str:
         return self.guids.get(pid) or f"lx:{pid}:0"  # a process that started before we were listening
 
-    def started(self, pid: int, serial: int, image: str) -> str:
-        guid = f"lx:{pid}:{serial}"
+    def _track(self, pid: int, guid: str, image: str) -> None:
         self.guids.pop(pid, None)
         self.guids[pid] = guid
         self.images[pid] = image
         while len(self.guids) > MAX_TRACKED_PIDS:
             old, _ = self.guids.popitem(last=False)
             self.images.pop(old, None)
+
+    def started(self, pid: int, serial: int, image: str) -> str:
+        guid = f"lx:{pid}:{serial}"
+        self._track(pid, guid, image)
         return guid
+
+    def seen(self, pid: int, image: str) -> None:
+        """A PID made an audited call from ``image``. Learn it if we did not see the process start."""
+        if image and pid not in self.images:
+            self._track(pid, self.identity(pid), image)
+
+    def image_of(self, pid: int, _depth: int = 0) -> str | None:
+        """The program a PID is running: recorded, or learned from the system and then remembered."""
+        known = self.images.get(pid)
+        if known or self.resolver is None or _depth >= MAX_FORK_DEPTH:
+            return known
+        try:
+            found = self.resolver(pid)
+        except Exception:  # a resolver must never be able to stop collection
+            return None
+        if found is None or not found[0]:
+            return None
+        name, ppid = str(found[0]), found[1]
+        image = name
+        if not name.startswith("/") and ppid and ppid != pid:
+            # Only a short name is available (the kernel keeps 15 characters). A fork runs its parent's
+            # program, so if the parent's program has that name, the child's full path is the parent's.
+            parent = self.image_of(ppid, _depth + 1)
+            if parent and parent.rsplit("/", 1)[-1][:15] == name[:15]:
+                image = parent
+        self._track(pid, self.identity(pid), image)
+        return image
 
     def next_seq(self) -> int:
         self.seq += 1
@@ -233,16 +273,17 @@ def events_from_group(records: list[AuditRecord], host: str, state: AuditState) 
             return []
         ppid = _int(f.get("ppid"))
         parent_guid = state.identity(ppid) if ppid is not None else None
-        parent_image = state.images.get(ppid) if ppid is not None else None
+        parent_image = state.image_of(ppid) if ppid is not None else None
         guid = state.started(pid, syscall.serial, exe)
         if cwd:
             details["current_directory"] = cwd
         return [TelemetryEvent(
             kind=EventKind.PROCESS_CREATE, seq=state.next_seq(), process_guid=guid, image=exe[:1024],
             command_line=_command_line(execve), parent_pid=ppid, parent_guid=parent_guid,
-            parent_image=parent_image, details=details, **common,
+            parent_image=(parent_image or None) and parent_image[:1024], details=details, **common,
         )]
 
+    state.seen(pid, exe)
     guid = state.identity(pid)
     events: list[TelemetryEvent] = []
     sockaddr = next(iter(by_type.get("SOCKADDR", [])), None)

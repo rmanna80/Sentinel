@@ -53,10 +53,11 @@ class StreamBuilder:
     def process_create(self, process_guid: str, image: str, *, parent_guid: str | None = None,
                         parent_image: str | None = None, command_line: str | None = None,
                         user: str | None = None, pid: int | None = None, parent_pid: int | None = None,
-                        ts: datetime | None = None) -> TelemetryEvent:
+                        ts: datetime | None = None, details: dict[str, object] | None = None) -> TelemetryEvent:
         return self._emit(ts, kind=EventKind.PROCESS_CREATE, process_guid=process_guid, image=image,
                           pid=pid if pid is not None else next(self._pid), parent_guid=parent_guid,
-                          parent_image=parent_image, command_line=command_line, user=user, parent_pid=parent_pid)
+                          parent_image=parent_image, command_line=command_line, user=user, parent_pid=parent_pid,
+                          details=details or {})
 
     def process_exit(self, process_guid: str, *, pid: int = 0, exit_code: int = 0,
                      ts: datetime | None = None) -> TelemetryEvent:

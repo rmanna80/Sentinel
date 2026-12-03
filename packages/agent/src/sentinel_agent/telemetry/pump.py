@@ -37,23 +37,41 @@ def outbox(engine: Engine) -> list[Detection]:
     return _outboxes.setdefault(engine, [])
 
 
-def run_cycle(collector: Collector, engine: Engine, client: _Shipper) -> list[Detection]:
-    """Collect the events available now, feed them to the persistent engine, ship what is waiting.
+def correlate(collector: Collector, engine: Engine) -> int:
+    """Read the events available now and feed them to the engine. New detections go to the outbox.
 
-    Returns the detections the server confirmed in this cycle. Raises whatever the client raises when a send
-    fails; the unsent detections stay in the outbox for the next cycle.
+    Returns how many detections were added. Once this returns, the events are fully accounted for (anything
+    they produced is waiting in the outbox), so the caller may advance its cursor whether or not the server
+    can be reached.
     """
     waiting = outbox(engine)
     events = collector.collect()
     # Secrets are removed before a detection leaves the engine's hands: command lines are where they hide.
-    waiting.extend(redact_detection(d) for d in engine.feed_stream(events))
+    fresh = [redact_detection(d) for d in engine.feed_stream(events)]
+    waiting.extend(fresh)
     if len(waiting) > MAX_OUTBOX:
         dropped = len(waiting) - MAX_OUTBOX
         del waiting[:dropped]
         log.error("the server has been unreachable for too long: %d undelivered detection(s) were dropped", dropped)
+    return len(fresh)
+
+
+def deliver(engine: Engine, client: _Shipper) -> list[Detection]:
+    """Send everything in the outbox. Returns what the server confirmed; raises if the send fails."""
+    waiting = outbox(engine)
     if not waiting:
         return []
     batch = list(waiting)
     client.send_detections(batch)
     del waiting[:len(batch)]
     return batch
+
+
+def run_cycle(collector: Collector, engine: Engine, client: _Shipper) -> list[Detection]:
+    """Collect, correlate and ship in one step.
+
+    Returns the detections the server confirmed in this cycle. Raises whatever the client raises when a send
+    fails; the unsent detections stay in the outbox for the next cycle.
+    """
+    correlate(collector, engine)
+    return deliver(engine, client)

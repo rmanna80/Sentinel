@@ -54,12 +54,17 @@ audit, a repeatable performance baseline, this roadmap.
 | --- | --- |
 | Engine cannot be stopped or starved by event content (D-01, D-03, D-06, D-07, D-10 in part) | Done |
 | At-least-once delivery of detections; idempotent ingestion; reopen after dismissal (D-02, D-04, D-12) | Done |
-| Persist engine state and the outbox across restarts (D-11) | Next |
-| Linux lineage across `fork` without `exec` (D-05); auditd read boundaries (D-13) | Next |
-| Rule quality: mass-encryption false positives (D-08); variation and noise in built-in rules (D-14, D-15, D-17, D-18) | Next, measured against the corpus before and after |
-| Suppressions and per-rule switches managed from the server (D-16) | Open |
+| Process tree, reported keys and undelivered detections survive a restart (D-11) | Done |
+| Linux lineage through forked workers (D-05) | Done; confirm on a live kernel |
+| Mass-encryption false positives (D-08); Linux persistence trust (D-14); rule variations and noise (D-17, D-18 in part) | Done, measured: with the audit's cases added to the corpus the rules scored 90% precision and 73% recall before, 100% and 100% after (44 scenarios) |
+| Suppressions that match only the actor, set from the agent (D-16) | Done |
+| Lab reports what it measures (D-21) | Done |
+| In-flight chains of multi-event rules survive a restart | Open |
+| Remaining Windows variations: short names, quoted flags, proxy egress, LSASS cases (D-17, D-18 remainder); lineage evasion by depth (D-15) | Open |
+| auditd read boundaries and file modification (D-13) | Open |
+| Suppressions and per-rule switches managed from the dashboard | Open |
 | Sigma: reject rules that can never match (D-19); multi-event rules | Open |
-| Lab reports what it measures (D-21); collector lag is visible (D-20) | Open |
+| Collector lag made visible (D-20) | Open |
 | Event-subscription collector on Windows; eBPF on Linux | Open: needs hardware |
 
 ## Phase 3 — network visibility
