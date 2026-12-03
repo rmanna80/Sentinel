@@ -77,7 +77,7 @@ def test_a_new_pairing_with_a_code_runner_is_reported_once_and_ordinary_new_soft
     engine.feed_stream(_starts(EXPLORER, PWSH, 20, T0))  # the user opens PowerShell from Explorer all the time
     later = T0 + timedelta(days=1)
     assert engine.feed_stream(_starts(EXPLORER, PWSH, 3, later, "a")) == []  # known pairing
-    assert engine.feed_stream(_starts(EXPLORER, r"C:\Program Files\NewApp\newapp.exe", 3, later, "b")) == []  # not a code runner
+    assert engine.feed_stream(_starts(EXPLORER, r"C:\Program Files\NewApp\newapp.exe", 3, later, "b")) == []  # an app
     (first,) = engine.feed_stream(_starts(EXCEL, PWSH, 1, later, "c"))
     assert first.rule_id == "baseline.rare_process_pair" and first.severity.value == "low"
     assert "has never started" in first.explanation and "not a known attack pattern" in first.explanation

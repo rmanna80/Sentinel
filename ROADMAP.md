@@ -118,10 +118,17 @@ The assistant will not get a tool that runs or changes anything.
 
 ## Phase 6 — vulnerability and developer security
 
-Existing: matching through OSV, Microsoft, NVD, known-exploited and exploit-probability data; secret scanning.
-Done: the score says when software has not been checked (DA-03). Open: exact-version product identifiers
-(DA-05), re-matching unchanged inventory when new advisories arrive (DA-12), version comparison edge cases
-(DA-14), dependency manifests in project folders.
+| Item | State |
+| --- | --- |
+| Matching through OSV, Microsoft, NVD, known-exploited and exploit-probability data; secret scanning of project folders | Existing |
+| The score says when software has not been checked against vulnerability data (DA-03) | Done |
+| An install older than the single release an NVD record names is "undecided", not "not affected" (DA-05) | Done; the record shapes still need one check against live NVD data for Oracle Java |
+| Software bill of materials: CycloneDX 1.5 export per device, with package URLs only where the ecosystem supports one | Done (`GET /api/devices/{id}/sbom`, button on the device page) |
+| Re-match unchanged inventory when new advisories arrive (DA-12); version comparison edge cases (DA-14) | Open |
+| SBOM import, dependency graphs (which project pulls in which package) | Open |
+| Contextual priority: combine severity, known exploitation, exposure (listening service, internet-facing) and whether the package is a direct dependency | Open; the inputs are stored, the combination is not built |
+| Container image scanning | Open: needs a decision on shelling out to an existing scanner (Trivy, Grype) through the allowlist against building one |
+| Static analysis and infrastructure-as-code checks in project folders | Open |
 
 ## Phase 7 — command (more than one device)
 

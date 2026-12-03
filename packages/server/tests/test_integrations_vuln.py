@@ -221,6 +221,24 @@ def test_java_update_component():
     assert evaluate(bare, jre).status == "unknown"  # 1.8.0 update N against a bare 1.8.0 bound: undecidable
 
 
+def test_an_install_older_than_the_one_release_a_record_names_is_undecided_not_cleared():
+    # Audit DA-05. Oracle advisories name the newest affected update of each line; every older install is
+    # affected too. "not_affected" here used to hide the least-patched machines and was not even counted.
+    old_jre = Installed(cpes=frozenset({("oracle", "jre")}), version="1.8.0", update="update381")
+    names_391 = cve_record([or_config(match(cpe("oracle", "jre", "1.8.0", "update391")))])
+    assert evaluate(names_391, old_jre).status == "unknown"
+    base = Installed(cpes=frozenset({("oracle", "jre")}), version="1.8.0")  # no update at all: older still
+    assert evaluate(names_391, base).status == "unknown"
+    jdk = Installed(cpes=frozenset({("oracle", "jdk")}), version="17.0.8")
+    assert evaluate(cve_record([or_config(match(cpe("oracle", "jdk", "17.0.9")))]), jdk).status == "unknown"
+    # a newer install is not that release, and an exact match still matches
+    assert evaluate(cve_record([or_config(match(cpe("oracle", "jdk", "17.0.7")))]), jdk).status == "not_affected"
+    assert evaluate(cve_record([or_config(match(cpe("oracle", "jdk", "17.0.8")))]), jdk).status == "affected"
+    # one exact match among several listed releases is still a definite answer
+    several = cve_record([or_config(match(cpe("oracle", "jdk", "17.0.9")), match(cpe("oracle", "jdk", "17.0.8")))])
+    assert evaluate(several, jdk).status == "affected"
+
+
 def test_adobe_release_track():
     app = nvd.match_app("Adobe Acrobat Reader (64-bit)")
     assert app is not None

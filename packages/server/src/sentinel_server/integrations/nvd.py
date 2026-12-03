@@ -260,6 +260,22 @@ def _update_ok(criteria_update: str, inst: Installed) -> bool:
     return inst.update is not None and criteria_update.lower() == inst.update.lower()
 
 
+_TRAILING_NUMBER = re.compile(r"(\d+)\D*$")
+
+
+def _update_older(criteria_update: str, inst: Installed) -> bool:
+    """True when our update level is lower than the one the record names ("update381" against "update391"),
+    or when the two cannot be compared at all."""
+    if criteria_update in ("*", "-"):
+        return False
+    if inst.update is None:
+        return True  # the base release, older than any named update of it
+    ours, theirs = _TRAILING_NUMBER.search(inst.update), _TRAILING_NUMBER.search(criteria_update)
+    if not ours or not theirs:
+        return True
+    return int(ours.group(1)) < int(theirs.group(1))
+
+
 def _eval_ours(parts: list[str], m: dict[str, Any], inst: Installed) -> bool | None:
     version, update, sw_edition, target_sw = parts[5], parts[6], parts[9], parts[10]
     if target_sw not in ("*", "-", "") and not target_sw.startswith(inst.platform):
@@ -273,7 +289,15 @@ def _eval_ours(parts: list[str], m: dict[str, Any], inst: Installed) -> bool | N
         c = compare_generic(inst.version, version.replace("\\", ""))
         if c is None:
             return None
-        return c == 0 and _update_ok(update, inst)
+        if c == 0 and _update_ok(update, inst):
+            return True
+        # The record names one exact release and ours is a different one. If ours is NEWER, it is not that
+        # release. If ours is OLDER, we cannot tell: vendors such as Oracle list only the newest affected update
+        # of each line, and every older install is affected too. Saying "not affected" there would hide exactly
+        # the least-patched machines, so it is reported as undecided and counted.
+        if c < 0 or (c == 0 and _update_older(update, inst)):
+            return None
+        return False
     if version == "-":
         return None
     if update not in ("*", "-") and not _update_ok(update, inst):

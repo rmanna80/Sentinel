@@ -34,6 +34,8 @@ are when the work landed in the repository.
 - Sentinel X: an optional per-device baseline (`sentinel-agent config --baseline on`) reports a code-running
   program started by something that has never started it on that device. Off by default and low severity; its
   held-out result on the synthetic corpus (11 of 26 malicious, 5 of 18 benign flagged) is printed by the lab.
+- Vulnerabilities: a CycloneDX 1.5 software list can be downloaded per device; an install older than the one
+  release an NVD record names is reported as undecided instead of not affected.
 - `react-router` updated to 8.5.3 for two advisories (neither reachable: the dashboard does no server rendering).
 - Behaviour changes to know about: suppressions written as a bare file name or matched through a parent now
   need `match_name_anywhere` / `match_parent`; `crontab` edits and systemd drop-ins are reported; a dismissed detection comes back if the behaviour recurs after 24 quiet

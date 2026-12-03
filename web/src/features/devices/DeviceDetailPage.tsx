@@ -1,7 +1,7 @@
 import { Alert, Anchor, Button, Group, Modal, Stack, Table, Text, TextInput } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import { notifications } from "@mantine/notifications";
-import { IconActivityHeartbeat, IconAlertTriangle, IconPencil, IconRadar, IconTrash } from "@tabler/icons-react";
+import { IconActivityHeartbeat, IconAlertTriangle, IconDownload, IconPencil, IconRadar, IconTrash } from "@tabler/icons-react";
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { errorMessage } from "../../api/client";
@@ -68,6 +68,16 @@ function DeviceBody({ d }: { d: DeviceSummary }) {
             <>
               <Button leftSection={<IconRadar size={16} />} onClick={scan.open}>
                 Scan now
+              </Button>
+              <Button
+                component="a"
+                href={`/api/devices/${d.id}/sbom`}
+                download
+                variant="default"
+                leftSection={<IconDownload size={16} />}
+                title="The software found on this device by its last scan, as a CycloneDX 1.5 file for other tools"
+              >
+                Software list (SBOM)
               </Button>
               <Button variant="default" leftSection={<IconPencil size={16} />} onClick={rename.open}>
                 Rename
