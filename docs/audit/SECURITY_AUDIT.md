@@ -62,8 +62,8 @@ tests were written to fail on the old code.
 | DA-03 | Score showed 100 and "complete" when no software had been checked for vulnerabilities. | Yes | **Fixed.** The score now carries a stated limit. Test: `test_score_caveats.py`. |
 | DA-04 | Score kept using a scan of any age and skipped failed scans. | Yes | **Fixed.** No score is shown when the basis scan is over 30 days old; newer failed scans are reported. |
 | DA-05 | Exact-version product identifiers in NVD data can mark older versions "not affected". | Code behaviour yes; NVD data shape not checked offline | **Open.** Phase 6. |
-| DA-06 | A citation is "valid" if the record exists, whatever the sentence says. | Yes (partly documented) | **Open.** Phase 4. |
-| DA-07 | The assistant has no context budget or overall deadline. | Constants verified; effect hypothetical | **Open.** Phase 4. |
+| DA-06 | A citation is "valid" if the record exists, whatever the sentence says. | Yes (partly documented) | **Fixed in part.** A citation is grounded only if a tool returned that record in the conversation; real but unread IDs are marked and listed. Claims on lines with several citations are checked. A false all-clear with serious findings open gets a note from the server. Whether a record supports a particular sentence is still not checked. Test: `test_assistant_grounding.py`. |
+| DA-07 | The assistant has no context budget or overall deadline. | Constants verified; effect hypothetical | **Fixed.** History and tool output are sized to the window, tools are withdrawn when the budget is spent, the rules are sent again last, and a question has a five-minute limit. Not yet observed against a real model. |
 | DA-08 | Posture loads every open finding as an object, several times per request. | Yes | **Open.** |
 | DA-09 | Ingest runs two statements per item in one write transaction. | Yes | **Open.** |
 | DA-10 | Only two tables are ever pruned. | Yes (reading) | **Open.** |

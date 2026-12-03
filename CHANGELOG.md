@@ -27,6 +27,10 @@ are when the work landed in the repository.
   from the operating system's neighbour table (nothing is sent). The first reading is a quiet baseline; a
   hardware address seen for the first time afterwards raises one notice (switch in Settings). You can name and
   trust devices. Migration `0005` adds the table.
+- Assistant: a reference is shown as grounded only when the assistant actually read that record; an answer
+  that sounds like an all-clear while serious findings are open gets a note from Sentinel; what is sent to the
+  model is kept inside its context window with the rules repeated last; a question has a time limit; the
+  assistant can read Sentinel X detections (`[detection:ID]`).
 - `react-router` updated to 8.5.3 for two advisories (neither reachable: the dashboard does no server rendering).
 - Behaviour changes to know about: suppressions written as a bare file name or matched through a parent now
   need `match_name_anywhere` / `match_parent`; `crontab` edits and systemd drop-ins are reported; a dismissed detection comes back if the behaviour recurs after 24 quiet

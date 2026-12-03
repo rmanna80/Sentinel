@@ -2181,6 +2181,19 @@ export interface components {
                 [key: string]: unknown;
             }[];
             /**
+             * Unread Citations
+             * @description Cited records that exist but that no tool returned in this conversation
+             */
+            unread_citations?: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * All Clear Contradicted
+             * @description The answer read as an all-clear while critical or high findings are open
+             * @default false
+             */
+            all_clear_contradicted: boolean;
+            /**
              * Claim Mismatches
              * @description Severity or status the answer stated that differs from the cited record
              */

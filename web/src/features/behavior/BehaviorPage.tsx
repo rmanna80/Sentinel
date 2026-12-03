@@ -35,7 +35,9 @@ const SEVERITY_FILTERS = [
 export function BehaviorPage() {
   const [params, setParams] = useSearchParams();
   const summary = useBehaviorSummary();
-  const [openId, setOpenId] = useState<number | null>(null);
+  // A link such as /behavior?detection=12 (from an assistant citation or a notification) opens that detection.
+  const linked = Number(params.get("detection"));
+  const [openId, setOpenId] = useState<number | null>(Number.isInteger(linked) && linked > 0 ? linked : null);
 
   const [search, setSearch] = useState(params.get("q") ?? "");
   const [debounced] = useDebouncedValue(search, 300);

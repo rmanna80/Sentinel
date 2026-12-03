@@ -3,7 +3,7 @@
  * This splits text into plain-text and citation segments so the UI can render links without ever treating the
  * answer as HTML.
  */
-export const CITATION_TYPES = ["finding", "alert", "scan", "event", "vuln"] as const;
+export const CITATION_TYPES = ["finding", "alert", "scan", "event", "vuln", "detection"] as const;
 export type CitationType = (typeof CITATION_TYPES)[number];
 
 export interface CitationRef {
@@ -13,7 +13,7 @@ export interface CitationRef {
 
 export type Segment = { kind: "text"; text: string } | { kind: "cite"; raw: string; refs: CitationRef[] };
 
-const BLOCK = /\[\s*((?:finding|alert|scan|event|vuln)\s*:[^[\]\n]{1,300})\]/gi;
+const BLOCK = /\[\s*((?:finding|alert|scan|event|vuln|detection)\s*:[^[\]\n]{1,300})\]/gi;
 
 function parseBlock(inner: string): CitationRef[] {
   const refs: CitationRef[] = [];
@@ -62,6 +62,8 @@ export function citationHref(ref: CitationRef): string | null {
       return numeric ? `/scans/${ref.id}` : null;
     case "event":
       return numeric ? `/logs?event=${ref.id}` : null;
+    case "detection":
+      return numeric ? `/behavior?detection=${ref.id}` : null;
     case "vuln":
       return `/vulnerabilities?status=all&source=vuln_matcher&q=${encodeURIComponent(ref.id)}`;
   }

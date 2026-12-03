@@ -88,9 +88,21 @@ encrypted DNS, switched networks, VPNs) will be documented with the monitoring f
 
 ## Phase 4 — assistant
 
-Existing: read-only tools, citation checks, evaluation set, deterministic fallback. Open: claim-level
-grounding (DA-06), a context budget and overall deadline (DA-07), detections and process trees as tools.
-The assistant will not get a tool that runs anything.
+| Item | State |
+| --- | --- |
+| Read-only tools, citation existence checks, evaluation set, deterministic fallback | Existing |
+| A citation counts as grounded only if a tool returned that record in the conversation; others are marked "not read" (DA-06) | Done |
+| Severity and status claims checked on lines citing several records | Done |
+| Deterministic note when an answer reads as an all-clear while critical or high findings are open | Done |
+| Context budget: history and tool output are sized to the model's window, tools are withdrawn when it is spent, and the rules are repeated last (DA-07) | Done |
+| Overall deadline per question, falling back to the built-in summary | Done |
+| Behavioural detections and process ancestry as read-only tools, citable as `[detection:ID]` | Done |
+| Security regression tests with a scripted model (false all-clear, unread IDs, injected citation text, budget, deadline) | Done |
+| Sentence-level grounding (does the cited record support this particular sentence) | Open: needs a second model pass or an entailment check, and a measured false-correction rate first |
+| Local knowledge base of Sentinel's own documentation for "how do I" questions | Open |
+| Benchmark local models with the evaluation set and publish the table | Open: needs a machine with the models installed |
+
+The assistant will not get a tool that runs or changes anything.
 
 ## Phase 5 — machine learning
 
