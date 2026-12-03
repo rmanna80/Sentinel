@@ -60,7 +60,7 @@ try {
     Write-Host 'Building the agent from the repository...' -ForegroundColor Cyan
     Push-Location $repo
     try {
-        foreach ($pkg in @('sentinel-core', 'sentinel-agent')) {
+        foreach ($pkg in @('sentinel-core', 'sentinel-detect', 'sentinel-agent')) {
             & $uv build --package $pkg --wheel --out-dir $work
             if ($LASTEXITCODE -ne 0) { throw "uv build $pkg failed" }
         }
@@ -83,7 +83,7 @@ try {
     Remove-Item -Recurse -Force $env:UV_CACHE_DIR
 
     # Prove the installed copy starts before anything is pointed at it.
-    & $python -I -c "import sentinel_agent, sentinel_core"
+    & $python -I -c "import sentinel_agent, sentinel_core, sentinel_detect"
     if ($LASTEXITCODE -ne 0) { throw 'the protected agent was installed but does not start; nothing was changed' }
 
     # -I: isolated mode. Ignores PYTHONPATH and other PYTHON* variables and the user site-packages folder.
