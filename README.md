@@ -257,6 +257,8 @@ The design and reasoning are written up chapter by chapter in
 - [THREAT_MODEL.md](THREAT_MODEL.md): who Sentinel defends against and where it stops.
 - [docs/audit/](docs/audit/REPOSITORY_AUDIT.md): the December 2026 audit, every finding and its state.
 - [ROADMAP.md](ROADMAP.md): what is planned and what is waiting on a decision.
+- [docs/RELEASE_VALIDATION.md](docs/RELEASE_VALIDATION.md): what was tested before review, and what was not.
+- [docs/design/](docs/design/multi-device.md): proposals not yet built (more than one device, response actions).
 - [CHANGELOG.md](CHANGELOG.md), [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License

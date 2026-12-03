@@ -50,3 +50,54 @@ def test_database_created_before_tables_were_added_to_0001_is_repaired(tmp_path)
         assert conn.execute(text("SELECT username FROM users")).scalar_one() == "ryan"  # existing data untouched
         assert conn.execute(text("SELECT count(*) FROM advisories")).scalar_one() == 0
     upgrade_to_head(url)  # and running it again changes nothing
+
+
+def test_commands_say_to_migrate_when_the_database_is_from_an_older_version(tmp_path, monkeypatch, capsys):
+    """Found in the December 2026 upgrade drill: verify-audit on an un-migrated database printed raw SQL."""
+    import sqlite3
+
+    from sentinel_server import cli
+    from sentinel_server.config import get_settings
+
+    monkeypatch.setenv("SENTINEL_DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("SENTINEL_DATABASE_URL", raising=False)
+    get_settings.cache_clear()
+    try:
+        assert cli.main(["migrate"]) == 0
+        db = sqlite3.connect(tmp_path / "sentinel.db")
+        db.execute("ALTER TABLE audit_log DROP COLUMN auth")  # what a database from before migration 0004 looks like
+        db.commit()
+        db.close()
+        capsys.readouterr()
+        assert cli.main(["verify-audit"]) == 2
+        assert "sentinel-server migrate" in capsys.readouterr().err
+    finally:
+        get_settings.cache_clear()
+
+
+def test_backup_is_private_complete_and_never_overwrites(tmp_path, monkeypatch, capsys):
+    """The backup, restore and re-anchor drill of December 2026, kept as a test (the drill found a 0644 backup)."""
+    import sqlite3
+    import stat
+    import sys
+
+    from sentinel_server import cli
+    from sentinel_server.config import get_settings
+
+    monkeypatch.setenv("SENTINEL_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.delenv("SENTINEL_DATABASE_URL", raising=False)
+    get_settings.cache_clear()
+    try:
+        assert cli.main(["migrate"]) == 0
+        out = tmp_path / "copy.db"
+        assert cli.main(["backup", "--out", str(out)]) == 0
+        if sys.platform != "win32":
+            assert stat.S_IMODE(out.stat().st_mode) == 0o600
+        with sqlite3.connect(out) as copy:
+            tables = {r[0] for r in copy.execute("select name from sqlite_master where type='table'")}
+            assert {"audit_log", "devices", "findings", "network_devices"} <= tables
+            assert copy.execute("pragma integrity_check").fetchone()[0] == "ok"
+        assert "reanchor-audit" in capsys.readouterr().out
+        assert cli.main(["backup", "--out", str(out)]) == 2  # an existing file is never replaced
+    finally:
+        get_settings.cache_clear()

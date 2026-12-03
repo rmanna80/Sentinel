@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import sys
 from enum import StrEnum
@@ -77,6 +78,11 @@ class Settings(BaseSettings):
         make_private_dir(self.data_dir)
         for sub in ("reports", "logs"):
             make_private_dir(self.data_dir / sub)
+        # A database created by an earlier version (or copied in from a backup) may be readable by others.
+        if os.name == "posix":
+            for name in ("sentinel.db", "sentinel.db-wal", "sentinel.db-shm"):
+                with contextlib.suppress(OSError):
+                    (self.data_dir / name).chmod(0o600)
 
 
 @lru_cache

@@ -10,6 +10,7 @@ import re
 import sys
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import OperationalError
 
 from .config import Mode, Settings, get_settings
 
@@ -306,9 +307,14 @@ def cmd_backup(args: argparse.Namespace) -> int:
     if out.exists():
         print(f"{out} already exists; choose a new file name", file=sys.stderr)
         return 2
+    # The copy holds everything the database does (evidence, findings, password hashes), so it is created
+    # readable by its owner only, before any data is written to it.
+    os.close(os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
     with sqlite3.connect(src) as source, sqlite3.connect(out) as target:
         source.backup(target)
     print(f"Backed up {src} to {out}")
+    print("The backup contains everything Sentinel stores. Keep it somewhere only you can read. After restoring "
+          "it, run `sentinel-server migrate` and then `sentinel-server reanchor-audit`.")
     return 0
 
 
@@ -348,14 +354,22 @@ def main(argv: list[str] | None = None) -> int:
     b = sub.add_parser("backup", help="write a consistent copy of the database")
     b.add_argument("--out", required=True)
     args = p.parse_args(argv)
-    return {"serve": cmd_serve, "migrate": cmd_migrate, "reset-password": cmd_reset_password,
+    commands = {"serve": cmd_serve, "migrate": cmd_migrate, "reset-password": cmd_reset_password,
             "rename-user": cmd_rename_user, "list-users": cmd_list_users,
             "eval-assistant": cmd_eval_assistant,
             "export-audit": cmd_export_audit, "verify-audit-export": cmd_verify_audit_export,
             "verify-audit": cmd_verify_audit, "create-enrollment-code": cmd_enrollment_code,
             "reanchor-audit": cmd_reanchor_audit,
-            "backup": cmd_backup}[args.cmd](args)
-
+            "backup": cmd_backup}
+    try:
+        return commands[args.cmd](args)
+    except OperationalError as exc:
+        # The usual cause is running a newer version against a database an older one made.
+        if "no such column" in str(exc) or "no such table" in str(exc):
+            print("The database was made by an older version of Sentinel. Run `sentinel-server migrate` first, "
+                  "then run this command again.", file=sys.stderr)
+            return 2
+        raise
 
 if __name__ == "__main__":
     raise SystemExit(main())

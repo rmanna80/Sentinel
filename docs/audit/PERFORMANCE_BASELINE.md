@@ -1,7 +1,8 @@
 # Performance baseline
 
-Measured 2026-12-03 with `scripts/perf_baseline.py`, after the fixes in this pass. Raw output:
-[perf-baseline.json](perf-baseline.json).
+Measured 2026-12-03 with `scripts/perf_baseline.py`. The table below was taken after the Phase 1 fixes. The
+same script was run again on the final code; those figures are in [perf-baseline.json](perf-baseline.json) and
+compared in [RELEASE_VALIDATION.md](../RELEASE_VALIDATION.md).
 
 **Machine:** Linux container, 2 CPU cores, 8.4 GB memory, Python 3.12.3. This is a small shared machine. The
 numbers are a baseline to compare future changes against on the same machine, not a claim about a Windows

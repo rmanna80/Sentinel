@@ -168,6 +168,16 @@ Existing and unchanged: remediation text and tasks on findings, and verification
 
 ## Phase 10 — release validation
 
-Existing: release workflow with checksum and signed build provenance. Open: Windows installer, signed
-binaries (needs a certificate), upgrade and rollback test from the previous release, restore test, a soak run
-of the agent with telemetry on, and an independent review before a version is called 1.0.
+What was run, with results, and what could not be run: [docs/RELEASE_VALIDATION.md](docs/RELEASE_VALIDATION.md).
+
+| Item | State |
+| --- | --- |
+| Full test suites, lint, types, dependency audit, on Linux and Windows CI | Done |
+| Upgrade drill from the previous branch's database; backup, restore and re-anchor drill | Done; four defects found and fixed |
+| Performance re-measured on the final code | Done, same small machine as the baseline |
+| Release workflow with checksum and signed build provenance | Existing |
+| Validation on a real Windows machine and a real Linux host with telemetry | Open: needs the hardware |
+| Week-long soak; measurements at realistic data size | Open |
+| Assistant evaluation with a real local model; live vulnerability-source sync | Open |
+| Windows installer, signed binaries, update channel | Open: needs a code-signing certificate |
+| Independent security review; controlled beta | Open: yours to arrange |
