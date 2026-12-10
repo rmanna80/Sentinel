@@ -5,6 +5,7 @@ import { useId } from "react";
 import { formatPercent } from "../../lib/format";
 import { threatLabel, asSeverity } from "../../lib/severity";
 import { SeverityGlyph } from "../../components/Severity";
+import { Term } from "../../components/Term";
 import classes from "./ScoreCard.module.css";
 
 export interface ScoreCardProps {
@@ -57,7 +58,7 @@ export function ScoreCard(props: ScoreCardProps) {
         <span className={classes.threat}>
           {threat ? <SeverityGlyph severity={threat} /> : null}
           <span>
-            Threat level <strong>{threatLabel(threatLevel)}</strong>
+            <Term k="threat_level">Threat level</Term> <strong>{threatLabel(threatLevel)}</strong>
           </span>
         </span>
       </div>

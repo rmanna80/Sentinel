@@ -8,8 +8,10 @@ A local-first security assistant for your own machines. Sentinel runs read-only 
 
 | Area | What you get |
 | --- | --- |
-| Posture scans | Firewall, Defender, Windows Update, UAC, local accounts, startup entries, LSA protection, BitLocker/Device encryption, Secure Boot, password policy, SmartScreen, Wi-Fi security, listening ports, DNS; on Linux apt updates, unattended upgrades, SSH, firewall, accounts |
+| Posture scans | Firewall, Defender, Windows Update, UAC, local accounts, startup entries, LSA protection, BitLocker/Device encryption, Secure Boot, password policy, SmartScreen, SMB version 1, WDigest, AutoPlay, Remote Assistance, Wi-Fi security, listening ports, DNS; on Linux apt updates, unattended upgrades, SSH, firewall, accounts, kernel self-protection settings |
 | Findings | Severity, confidence, verified vs heuristic, evidence, remediation text, status workflow, owners and target dates, remediation tasks, full history. A finding is resolved only when a re-run of its check no longer reports it |
+| Plain-language overview | One verdict in ordinary words, the basic protections shown as working / needs attention / not checked, first-run steps, and a Help page with a diagram and glossary |
+| Daily vulnerability matching | With lookups on, your installed programs are re-compared every day with newly published flaws and the list of ones attackers are using, without a new scan |
 | Score | 0–100 from a documented formula, shown with coverage; "Incomplete" when too few checks ran ([docs/scoring.md](docs/scoring.md)) |
 | Logs and detection | Windows Security, System and Defender logs; Linux SSH and sudo. Rules for brute force, brute force followed by success, log clearing, admin-group changes, new accounts, suspicious services, Defender detections, protection turned off, lockouts. Related alerts grouped into incidents |
 | Vulnerabilities | Software inventory; version-aware matching through OSV (Linux packages, Python and npm projects), Microsoft's update guide (Windows itself), NVD for a curated set of common Windows apps; CISA KEV and EPSS for prioritisation |

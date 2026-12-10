@@ -34,6 +34,9 @@ export type TaskUpdate = S["TaskUpdate"];
 export type FindingPage = S["Page_FindingOut_"];
 
 export type Overview = S["Overview"];
+export type Briefing = S["Briefing"];
+export type Essential = S["Essential"];
+export type WhatsNew = S["WhatsNew"];
 export type ScorePoint = S["ScorePoint"];
 export type RecentEvent = S["RecentEvent"];
 

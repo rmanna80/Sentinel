@@ -1,5 +1,7 @@
-# Weekly dependency update pull requests, grouped so each ecosystem arrives as one reviewable change.
-# CI (tests on Linux and Windows, type checks, pip-audit and npm audit) runs on every one of them.
+# Weekly dependency update pull requests. Minor and patch updates arrive grouped, one pull request per
+# ecosystem. A major version (which may break things) arrives as its own pull request, so one incompatible
+# update cannot hold up twenty safe ones. CI (tests on Linux and Windows, type checks, pip-audit and npm
+# audit) runs on every one of them.
 version: 2
 updates:
   - package-ecosystem: uv
@@ -9,6 +11,7 @@ updates:
     groups:
       python:
         patterns: ["*"]
+        update-types: ["minor", "patch"]
   - package-ecosystem: npm
     directory: /web
     schedule:
@@ -16,6 +19,15 @@ updates:
     groups:
       web:
         patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      # openapi-typescript (which generates the dashboard's API types) supports TypeScript 5 only. Remove this
+      # once it accepts TypeScript 7, then take the major update in a pull request of its own.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      # Follow the Node.js version the project builds with (22 LTS), not the newest type definitions.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
@@ -23,3 +35,4 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+        update-types: ["minor", "patch"]

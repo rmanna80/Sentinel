@@ -1,0 +1,191 @@
+.verdict {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 18px;
+  padding: 20px 22px;
+  border: 1px solid var(--sn-line);
+  border-left-width: 5px;
+  border-radius: var(--sn-radius-panel);
+  background: var(--sn-surface);
+}
+.verdict[data-level="good"] {
+  border-left-color: var(--sn-good);
+}
+.verdict[data-level="attention"] {
+  border-left-color: var(--sn-sev-medium);
+}
+.verdict[data-level="risk"] {
+  border-left-color: var(--sn-sev-critical);
+}
+.verdict[data-level="unknown"] {
+  border-left-color: var(--sn-line-strong);
+}
+.verdictIcon {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  flex: none;
+}
+.verdict[data-level="good"] .verdictIcon {
+  background: var(--sn-good-soft);
+  color: var(--sn-good);
+}
+.verdict[data-level="attention"] .verdictIcon {
+  background: var(--sn-sev-medium-soft);
+  color: var(--sn-sev-medium);
+}
+.verdict[data-level="risk"] .verdictIcon {
+  background: var(--sn-sev-critical-soft);
+  color: var(--sn-sev-critical);
+}
+.verdict[data-level="unknown"] .verdictIcon {
+  background: var(--sn-surface-2);
+  color: var(--sn-text-3);
+}
+.verdictHeadline {
+  margin: 0;
+  font-size: 1.3rem;
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+.verdictDetail {
+  margin: 4px 0 0;
+  max-width: 78ch;
+  color: var(--sn-text-2);
+  line-height: 1.5;
+}
+@media (max-width: 760px) {
+  .verdict {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .verdictAction {
+    grid-column: 1 / -1;
+  }
+}
+
+.essentials {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  border-top: 1px solid var(--sn-line);
+  overflow: hidden;
+}
+.essential {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 12px;
+  align-content: start;
+  padding: 14px 16px;
+  box-shadow: 1px 0 0 var(--sn-line), 0 1px 0 var(--sn-line);
+  color: inherit;
+  text-decoration: none;
+}
+a.essential:hover {
+  background: var(--sn-surface-2);
+}
+a.essential:focus-visible {
+  outline: 2px solid var(--sn-accent);
+  outline-offset: -2px;
+}
+.essentialIcon {
+  grid-row: 1 / span 3;
+  margin-top: 2px;
+}
+.essential[data-state="ok"] .essentialIcon {
+  color: var(--sn-good);
+}
+.essential[data-state="problem"] .essentialIcon {
+  color: var(--sn-sev-high);
+}
+.essential[data-state="unknown"] .essentialIcon {
+  color: var(--sn-text-3);
+}
+.essentialLabel {
+  font-weight: 600;
+  line-height: 1.3;
+}
+.essentialState {
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+.essential[data-state="ok"] .essentialState {
+  color: var(--sn-good);
+}
+.essential[data-state="problem"] .essentialState {
+  color: var(--sn-sev-high);
+}
+.essential[data-state="unknown"] .essentialState {
+  color: var(--sn-text-3);
+}
+.essentialDetail {
+  font-size: var(--mantine-font-size-sm);
+  color: var(--sn-text-3);
+  line-height: 1.4;
+}
+
+.steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.step {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--sn-line);
+}
+.stepMark {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1.5px solid var(--sn-line-strong);
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 650;
+  color: var(--sn-text-3);
+}
+.step[data-done="true"] .stepMark {
+  border-color: var(--sn-good);
+  background: var(--sn-good-soft);
+  color: var(--sn-good);
+}
+.step[data-done="true"] .stepLabel {
+  color: var(--sn-text-3);
+}
+.stepLabel {
+  font-weight: 600;
+}
+.stepWhy {
+  font-size: var(--mantine-font-size-sm);
+  color: var(--sn-text-3);
+  line-height: 1.4;
+}
+
+.newsRow {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--sn-line);
+  color: inherit;
+  text-decoration: none;
+}
+a.newsRow:hover {
+  background: var(--sn-surface-2);
+}
+.newsFacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  padding: 0 16px 14px;
+  font-size: var(--mantine-font-size-sm);
+  color: var(--sn-text-3);
+}

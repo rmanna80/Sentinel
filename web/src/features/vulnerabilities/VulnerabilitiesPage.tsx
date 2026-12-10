@@ -13,6 +13,8 @@ import { humanize } from "../../lib/format";
 import { SEVERITIES, SEVERITY_LABEL } from "../../lib/severity";
 import { useDeviceScope } from "../../layout/DeviceScope";
 import { useDevices } from "../devices/api";
+import { useBriefing } from "../overview/api";
+import { WhatsNewPanel } from "../overview/Briefing";
 import { useSoftware, useVulnSummary } from "./api";
 import classes from "./Findings.module.css";
 import { FindingsTab } from "./FindingsPage";
@@ -24,8 +26,9 @@ export function VulnerabilitiesPage() {
     <>
       <PageHeader
         title="Vulnerabilities"
-        description="Findings from device checks, and installed software matched against public vulnerability data."
+        description="Everything the scans found, and known security flaws in the programs you have installed. Most serious first; each one says how to fix it."
       />
+      <WhatsNew />
       <SummaryStrip />
       <Tabs
         value={tab}
@@ -45,6 +48,18 @@ export function VulnerabilitiesPage() {
         </Tabs.Panel>
       </Tabs>
     </>
+  );
+}
+
+/** What today's vulnerability data says about this computer, before the full list. */
+function WhatsNew() {
+  const { deviceId } = useDeviceScope();
+  const briefing = useBriefing(deviceId);
+  if (!briefing.data) return null;
+  return (
+    <div style={{ marginBottom: 16 }}>
+      <WhatsNewPanel data={briefing.data.whats_new} />
+    </div>
   );
 }
 

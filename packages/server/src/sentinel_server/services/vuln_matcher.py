@@ -59,6 +59,9 @@ OSV_REFRESH = timedelta(days=7)
 NVD_REFRESH = timedelta(hours=24)
 MSRC_REFRESH = timedelta(hours=24)
 DAILY = timedelta(hours=24)
+# How long a finished comparison stands before it is run again without waiting for a new scan. Advisories are
+# published every day; software that was clean yesterday can be known-vulnerable today without changing at all.
+REMATCH_EVERY = timedelta(hours=24)
 SYNC_RETRY = timedelta(hours=1)
 EPSS_MISSING_RETRY = timedelta(hours=1)
 MAX_BACKOFF = timedelta(hours=6)
@@ -789,7 +792,12 @@ class Tick:
             if key in pending:
                 continue
             uses = {source_for(eco) for eco in done.get("ecosystems") or []}
-            if key in redo or uses & forced:
+            # A comparison older than a day is repeated against today's advisories, as long as at least one of
+            # the sources it needs is switched on. Without this, an unchanged machine would keep yesterday's
+            # verdict until someone happened to scan it again.
+            stale = (done.get("reconciled", True) and any(self.enabled.get(str(src)) for src in uses if src)
+                     and _older_than(_parse(done.get("processed_at")), REMATCH_EVERY, self.t))
+            if key in redo or uses & forced or stale:
                 ready.append({"device_id": done["device_id"], "scan_id": done["scan_id"],
                               "check_run_id": done["check_run_id"], "check_id": done["check_id"],
                               "ecosystems": done.get("ecosystems") or [], "queued_at": _iso(self.t), "attempts": 0,

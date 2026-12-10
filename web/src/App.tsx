@@ -32,6 +32,7 @@ const EmailPage = page(() => import("./features/email/EmailPage"), "EmailPage");
 const AnalyticsPage = page(() => import("./features/analytics/AnalyticsPage"), "AnalyticsPage");
 const AssistantPage = page(() => import("./features/assistant/AssistantPage"), "AssistantPage");
 const SchedulesPage = page(() => import("./features/schedules/SchedulesPage"), "SchedulesPage");
+const HelpPage = page(() => import("./features/help/HelpPage"), "HelpPage");
 const IntegrationsPage = page(() => import("./features/integrations/IntegrationsPage"), "IntegrationsPage");
 const SettingsPage = page(() => import("./features/settings/SettingsPage"), "SettingsPage");
 
@@ -80,6 +81,7 @@ const router = createBrowserRouter([
       { path: "assistant", element: <AssistantPage /> },
       { path: "schedules", element: <SchedulesPage /> },
       { path: "integrations", element: <IntegrationsPage /> },
+      { path: "help", element: <HelpPage /> },
       { path: "settings", element: <SettingsPage /> },
       { path: "*", element: <NotFound /> },
     ],
