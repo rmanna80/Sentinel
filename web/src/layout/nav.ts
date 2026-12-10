@@ -7,6 +7,7 @@ import {
   IconCalendarTime,
   IconChartBar,
   IconDevices,
+  IconHelp,
   IconLayoutDashboard,
   IconListDetails,
   IconMail,
@@ -32,7 +33,7 @@ export interface NavGroup {
 
 export const NAV: NavGroup[] = [
   {
-    label: "Posture",
+    label: "Your security",
     items: [
       { label: "Overview", to: "/", icon: IconLayoutDashboard },
       { label: "Security scans", to: "/scans", icon: IconRadar },
@@ -42,7 +43,7 @@ export const NAV: NavGroup[] = [
     ],
   },
   {
-    label: "Detection",
+    label: "Monitoring",
     items: [
       { label: "Threat detection", to: "/threats", icon: IconAlertTriangle },
       { label: "Logs and events", to: "/logs", icon: IconListDetails },
@@ -54,7 +55,7 @@ export const NAV: NavGroup[] = [
     ],
   },
   {
-    label: "Operations",
+    label: "Reports and tools",
     items: [
       { label: "Analytics and reports", to: "/analytics", icon: IconChartBar },
       { label: "AI security assistant", to: "/assistant", icon: IconMessageChatbot },
@@ -62,10 +63,11 @@ export const NAV: NavGroup[] = [
     ],
   },
   {
-    label: "Administration",
+    label: "Setup and help",
     items: [
       { label: "Integrations", to: "/integrations", icon: IconPlug },
       { label: "Settings and audit", to: "/settings", icon: IconSettings },
+      { label: "Help and glossary", to: "/help", icon: IconHelp },
     ],
   },
 ];

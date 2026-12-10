@@ -12,7 +12,8 @@ import { Time } from "../../components/Time";
 import { formatRelative, humanize } from "../../lib/format";
 import { useDeviceScope } from "../../layout/DeviceScope";
 import { useDevices } from "../devices/api";
-import { useOverview } from "./api";
+import { useBriefing, useOverview } from "./api";
+import { Briefing } from "./Briefing";
 import classes from "./Overview.module.css";
 import { ScoreCard } from "./ScoreCard";
 import { ScoreHistoryChart } from "./ScoreHistoryChart";
@@ -22,6 +23,7 @@ export function OverviewPage() {
   const { deviceId } = useDeviceScope();
   const [days, setDays] = useState(30);
   const overview = useOverview(deviceId, days);
+  const briefing = useBriefing(deviceId);
   const devices = useDevices();
   const scopeName =
     deviceId === null ? "All devices" : (devices.data?.find((d) => d.id === deviceId)?.name ?? `Device ${deviceId}`);
@@ -31,7 +33,7 @@ export function OverviewPage() {
       <PageHeader
         title="Overview"
         docTitle="Overview"
-        description={`Security posture for ${scopeName.toLowerCase() === "all devices" ? "all enrolled devices" : scopeName}.`}
+        description={`How ${scopeName.toLowerCase() === "all devices" ? "your computers are" : `${scopeName} is`} doing, in plain words first and in detail below.`}
         actions={
           <Button component={Link} to="/scans?new=1" leftSection={<IconRadar size={16} />}>
             New scan
@@ -40,6 +42,11 @@ export function OverviewPage() {
       />
       {overview.isPending ? <Loading label="Loading overview" /> : null}
       {overview.isError ? <ErrorState error={overview.error} onRetry={() => void overview.refetch()} /> : null}
+      {briefing.data ? (
+        <div className={classes.stack} style={{ marginBottom: 16 }}>
+          <Briefing data={briefing.data} />
+        </div>
+      ) : null}
       {overview.data ? <OverviewBody data={overview.data} days={days} onDaysChange={setDays} /> : null}
     </>
   );
@@ -141,21 +148,42 @@ function Counter({ label, value, to, hint }: { label: string; value: number; to?
   ) : (
     <div className={classes.counter}>{body}</div>
   );
-  return hint ? <Tooltip label={hint}>{el}</Tooltip> : el;
+  return hint ? (
+    <Tooltip label={hint} multiline w={300} withArrow>
+      {el}
+    </Tooltip>
+  ) : (
+    el
+  );
 }
 
 function Counters({ data }: { data: Overview }) {
   return (
     <div className={classes.counters}>
-      <Counter label="Open findings" value={data.open_findings} to="/vulnerabilities" />
       <Counter
-        label="Unresolved"
+        label="Open findings"
+        value={data.open_findings}
+        to="/vulnerabilities"
+        hint="Everything the scans noticed that is not fixed yet, from serious problems to things that are only worth knowing"
+      />
+      <Counter
+        label="Still to deal with"
         value={data.unresolved_findings}
         to="/vulnerabilities"
-        hint="Open findings not marked as accepted risk"
+        hint="Open findings, leaving out the ones you chose to live with (accepted risk)"
       />
-      <Counter label="Vulnerabilities" value={data.vulnerabilities} to="/vulnerabilities?category=vulnerability" />
-      <Counter label="Open alerts" value={data.open_alerts} to="/threats" />
+      <Counter
+        label="Vulnerabilities"
+        value={data.vulnerabilities}
+        to="/vulnerabilities?category=vulnerability"
+        hint="Publicly known security flaws in the versions of programs you have installed. Usually fixed by updating the program"
+      />
+      <Counter
+        label="Open alerts"
+        value={data.open_alerts}
+        to="/threats"
+        hint="Security events from the computer's own logs that nobody has dealt with yet, such as the antivirus blocking a file"
+      />
       <Counter
         label={"Suspicious events, 24\u00a0h"}
         value={data.suspicious_events_24h}

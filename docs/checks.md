@@ -9,6 +9,7 @@ Generated from the agent's registry by `scripts/gen_checks_doc.py`. Every check 
 | `diag.resources` — System resources and uptime | Linux, Windows | No | CPU and memory use, disk space per drive, and time since last boot |
 | `linux.accounts` — Only root has administrator user id 0 | Linux | No | User names, user ids and login shells from /etc/passwd (no password hashes; /etc/shadow is never read) |
 | `linux.firewall` — A host firewall is active | Linux | Yes | Whether ufw is active (`ufw status`), or else the nftables ruleset (`nft list ruleset`) |
+| `linux.kernel_hardening` — Kernel self-protection settings are on | Linux | No | Eight kernel settings read from /proc/sys (for example kernel/randomize_va_space) |
 | `linux.ssh_config` — The SSH server does not allow root or password sign-ins | Linux | No | Sign-in settings (PermitRootLogin, PasswordAuthentication, KbdInteractiveAuthentication, PubkeyAuthentication, PermitEmptyPasswords, Port, ListenAddress) from /etc/ssh/sshd_config and /etc/ssh/sshd_config.d/*.conf |
 | `linux.unattended_upgrades` — Security updates install automatically | Linux | No | The APT::Periodic::Unattended-Upgrade setting from the files in /etc/apt/apt.conf.d |
 | `linux.updates` — Package updates are installed | Linux | No | Names, versions and source suites of packages with an available update (from APT's cached lists), and whether the system flags that a restart is required (with the packages that asked for it) |
@@ -19,6 +20,7 @@ Generated from the agent's registry by `scripts/gen_checks_doc.py`. Every check 
 | `net.unusual_outbound` — No unusual outbound connections | Linux, Windows | No | Local and remote addresses, ports and process names of established TCP connections |
 | `proc.suspicious_locations` — No programs are running from temporary or download folders | Linux, Windows | No | Process ids, names, program paths and owning user of running processes |
 | `win.accounts` — Local accounts and administrators | Windows | No | Names, SIDs and enabled/password-required flags of local user accounts with their last password change and last sign-in times, the members of the local Administrators group, and which account runs the agent |
+| `win.autoplay` — Programs on USB drives do not start by themselves | Windows | No | The AutoPlay setting of the signed-in user and the machine-wide AutoRun policy value |
 | `win.bitlocker` — The system drive is encrypted | Windows | Yes | Encryption status, percentage, method, protection status and key protector types of the system drive (from Get-BitLockerVolume, or manage-bde -status C: when the BitLocker module is unavailable) |
 | `win.defender.status` — Microsoft Defender Antivirus is protecting this PC | Windows | No | Microsoft Defender's on/off states (service, antivirus, real-time protection, tamper protection), the age and date of its virus definitions, its running mode, and the names and state codes of antivirus products registered with Windows Security Center |
 | `win.firewall.profiles` — Windows Firewall is on for every profile | Windows | No | On/off state and default inbound action of the Domain, Private and Public firewall profiles |
@@ -27,10 +29,13 @@ Generated from the agent's registry by `scripts/gen_checks_doc.py`. Every check 
 | `win.os.updates` — Windows updates are being installed | Windows | No | The last 100 entries of the Windows Update history (update title, date, result and whether it was an install or uninstall) and the start type of the Windows Update service |
 | `win.password_policy` — Local accounts lock out after repeated wrong passwords | Windows | No | The local password and lockout policy shown by `net accounts` (no account names or passwords) |
 | `win.rdp` — Remote Desktop is off or requires Network Level Authentication | Windows | No | Whether Remote Desktop connections are allowed (fDenyTSConnections), whether Network Level Authentication is required (UserAuthentication) and the listening port (PortNumber) |
+| `win.remote_assistance` — Remote Assistance invitations are off unless you need them | Windows | No | The fAllowToGetHelp and fAllowFullControl values of the Remote Assistance registry key |
 | `win.secureboot` — Secure Boot is on | Windows | Yes | Whether UEFI Secure Boot is on, off or unsupported (Confirm-SecureBootUEFI) |
 | `win.smartscreen` — SmartScreen checks downloaded apps | Windows | No | The SmartScreenEnabled value under Explorer settings and the EnableSmartScreen group policy value |
+| `win.smb1` — The outdated SMB version 1 file-sharing protocol is off | Windows | No | The SMB1 value of the file-sharing service and the start type of the SMB 1 client driver |
 | `win.startup` — Programs that start automatically look legitimate | Windows | No | Names and command lines of programs registered under the Run and RunOnce registry keys (machine-wide, 32- and 64-bit, and for the current user) and the file names in the two Startup folders |
 | `win.uac` — User Account Control prompts before elevation | Windows | No | EnableLUA, ConsentPromptBehaviorAdmin and PromptOnSecureDesktop registry values |
+| `win.wdigest` — Windows does not keep sign-in passwords in memory as plain text | Windows | No | The UseLogonCredential value of the WDigest registry key |
 | `win.wifi_security` — The connected Wi-Fi network is secured | Windows | No | For each Wi-Fi adapter: its name and connection state, and for a connected network its name (SSID), authentication, cipher, radio type and profile name |
 
 ## Inventory
@@ -66,4 +71,4 @@ Generated from the agent's registry by `scripts/gen_checks_doc.py`. Every check 
 | --- | --- | --- | --- |
 | `malware.clamav` — ClamAV scan of your chosen folders | Linux, Windows | No | For the folders you configured on the agent: the paths of files that match a ClamAV malware signature and the signature name (file contents are scanned locally and never uploaded) |
 
-Total: 39 checks.
+Total: 44 checks.

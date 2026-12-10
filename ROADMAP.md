@@ -124,7 +124,9 @@ The assistant will not get a tool that runs or changes anything.
 | The score says when software has not been checked against vulnerability data (DA-03) | Done |
 | An install older than the single release an NVD record names is "undecided", not "not affected" (DA-05) | Done; the record shapes still need one check against live NVD data for Oracle Java |
 | Software bill of materials: CycloneDX 1.5 export per device, with package URLs only where the ecosystem supports one | Done (`GET /api/devices/{id}/sbom`, button on the device page) |
-| Re-match unchanged inventory when new advisories arrive (DA-12); version comparison edge cases (DA-14) | Open |
+| Re-match unchanged inventory daily against newly published advisories (DA-12) | Done |
+| "New this week" view of vulnerabilities newly matched to your devices, known-exploited first | Done |
+| Version comparison edge cases (DA-14) | Open |
 | SBOM import, dependency graphs (which project pulls in which package) | Open |
 | Contextual priority: combine severity, known exploitation, exposure (listening service, internet-facing) and whether the package is a direct dependency | Open; the inputs are stored, the combination is not built |
 | Container image scanning | Open: needs a decision on shelling out to an existing scanner (Trivy, Grype) through the allowlist against building one |
@@ -160,7 +162,9 @@ Existing and unchanged: remediation text and tasks on findings, and verification
 | --- | --- |
 | Sensor health: each device's Sentinel X sensor reports when it ran, whether it could read telemetry, how far behind it is and what is waiting; the Behaviour page shows one state and one sentence per device (also closes D-20's "silent lag") | Done |
 | The score lists what it does not cover; the device list and SBOM export say what they cannot tell you | Done |
-| First-run guidance when no agent is enrolled or no scan has run | Open |
+| Plain-language overview: verdict, basic protections, getting-started steps | Done |
+| Help page with a how-it-works diagram and glossary; hover explanations of terms | Done |
+| Hover explanations on every page (so far: Overview and the findings table) | Open |
 | Accessibility pass against WCAG 2.2 AA with a screen reader | Open: components use labelled controls and text alternatives, but no audit has been run |
 | Export and deletion of everything stored about a device | Open |
 | Windows installer and signed updates | Open: needs a code-signing certificate |

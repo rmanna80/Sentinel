@@ -111,13 +111,14 @@ def _caveats(db: Session, device_id: int, scan: Scan | None) -> tuple[bool, list
     present = SoftwareRecord.is_present.is_(True)
     total = db.execute(select(func.count(SoftwareRecord.id)).where(
         SoftwareRecord.device_id == device_id, present)).scalar_one()
+    # "matched" is the only status that means a vulnerability source actually looked at the item. Everything
+    # else (a source switched off, waiting, failed, or no source covers that kind of software) is unchecked.
     unchecked = db.execute(select(func.count(SoftwareRecord.id)).where(
-        SoftwareRecord.device_id == device_id, present,
-        SoftwareRecord.match_status.in_(("pending", "error")))).scalar_one()
+        SoftwareRecord.device_id == device_id, present, SoftwareRecord.match_status != "matched")).scalar_one()
     if unchecked:
-        out.append(f"{unchecked} of {total} installed software items have not been checked against vulnerability "
-                   "data (sources are off, pending or failing), so known-vulnerable software may be missing "
-                   "from this score.")
+        out.append(f"{unchecked} of {total} installed programs have not been checked for known vulnerabilities "
+                   "(the lookups are switched off, still waiting, or do not cover that kind of software), so "
+                   "known-vulnerable software may be missing from this score.")
     return stale, out
 
 
@@ -164,10 +165,10 @@ def _fleet_caveats(per: list[Posture]) -> list[str]:
     stale = sum(1 for p in per if p.stale)
     if stale:
         out.append(f"{stale} device(s) have no posture scan from the last {STALE_AFTER.days} days, so no score is shown.")
-    limited = sum(1 for p in per if any("vulnerability data" in c for c in p.caveats))
+    limited = sum(1 for p in per if any("known vulnerabilities" in c for c in p.caveats))
     if limited:
-        out.append(f"{limited} device(s) have installed software that has not been checked against vulnerability "
-                   "data, so known-vulnerable software may be missing from this score.")
+        out.append(f"{limited} device(s) have installed programs that have not been checked for known "
+                   "vulnerabilities, so known-vulnerable software may be missing from this score.")
     failed = sum(1 for p in per if any("failed" in c for c in p.caveats))
     if failed:
         out.append(f"{failed} device(s) have failed posture scans newer than the one their score is based on.")

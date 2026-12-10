@@ -1,4 +1,4 @@
-import { Chip, Group, MultiSelect, Select, Switch, Table, Text, TextInput } from "@mantine/core";
+import { Chip, Group, MultiSelect, Select, Switch, Table, Text, TextInput, Tooltip } from "@mantine/core";
 import { useDebouncedValue } from "@mantine/hooks";
 import { IconSearch } from "@tabler/icons-react";
 import { useEffect, useMemo, useState } from "react";
@@ -9,6 +9,7 @@ import { Pager } from "../../components/Pager";
 import { RowLink } from "../../components/RowLink";
 import { KevBadge, SeverityBadge } from "../../components/Severity";
 import { StatusBadge, Tag } from "../../components/Status";
+import { Term } from "../../components/Term";
 import { Time } from "../../components/Time";
 import { humanize } from "../../lib/format";
 import { SEVERITIES, SEVERITY_LABEL } from "../../lib/severity";
@@ -180,9 +181,17 @@ export function FindingsTab() {
                     <Table.Th w={110}>Severity</Table.Th>
                     <Table.Th>Finding</Table.Th>
                     <Table.Th>Device</Table.Th>
-                    <Table.Th>Kind</Table.Th>
+                    <Table.Th>
+                      <Tooltip label="Verified: Sentinel read it directly, so it is a fact. Heuristic: an educated guess from a pattern, sometimes a false alarm. Informational: worth knowing, nothing to fix." multiline w={320} withArrow>
+                        <span tabIndex={0} style={{ textDecoration: "underline dotted", textUnderlineOffset: 3, cursor: "help" }}>
+                          Kind
+                        </span>
+                      </Tooltip>
+                    </Table.Th>
                     <Table.Th>Status</Table.Th>
-                    <Table.Th>CVSS</Table.Th>
+                    <Table.Th>
+                      <Term k="cvss">CVSS</Term>
+                    </Table.Th>
                     <Table.Th>Last seen</Table.Th>
                   </Table.Tr>
                 </Table.Thead>

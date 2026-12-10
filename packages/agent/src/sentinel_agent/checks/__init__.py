@@ -10,6 +10,7 @@ from .common.network import DnsConfiguration, ListeningPorts, NetworkInterfaces,
 from .common.resources import ResourceDiagnostics
 from .common.secrets_scan import SecretsScan
 from .linux.authlog import LinuxAuthLog
+from .linux.kernel import KernelHardening
 from .linux.packages import LinuxPackages
 from .linux.ssh import SshServerConfig
 from .linux.system import LinuxAccounts, LinuxFirewall
@@ -25,6 +26,7 @@ from .windows.eventlogs import WindowsDefenderLog, WindowsSecurityLog, WindowsSy
 from .windows.firewall import FirewallProfiles
 from .windows.hardening import LsaProtection, SmartScreen
 from .windows.inventory import WindowsOsInventory, WindowsSoftwareInventory
+from .windows.legacy import AutoPlay, RemoteAssistance, SmbVersion1, WDigestCredentials
 from .windows.network_profile import NetworkProfile
 from .windows.password_policy import PasswordPolicy
 from .windows.rdp import RemoteDesktop
@@ -46,6 +48,10 @@ ALL_CHECKS: list[type[Check]] = [
     LocalAccounts,
     StartupPrograms,
     LsaProtection,
+    SmbVersion1,
+    WDigestCredentials,
+    AutoPlay,
+    RemoteAssistance,
     BitLockerEncryption,
     SecureBoot,
     PasswordPolicy,
@@ -64,6 +70,7 @@ ALL_CHECKS: list[type[Check]] = [
     UnattendedUpgrades,
     SshServerConfig,
     LinuxFirewall,
+    KernelHardening,
     LinuxAccounts,
     # inventory
     WindowsSoftwareInventory,

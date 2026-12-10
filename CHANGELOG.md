@@ -3,6 +3,42 @@
 What changed, newest first. No version has been released yet: everything below is on the way to 0.2.0. Dates
 are when the work landed in the repository.
 
+## Unreleased (2026-12-10): easier to read, more checks, same-day vulnerability matching
+
+### For people new to Sentinel
+- The Overview now opens with a plain-language summary: one verdict ("No problems found", "A few things are
+  worth fixing", "Something needs your attention now"), what it is based on, and the next step. It is built by
+  fixed rules from stored records; no model writes it, and it never calls a computer safe on old or missing
+  information.
+- **The basics**: antivirus, firewall, updates, disk encryption, accounts, remote access, start-up programs and
+  more, each shown as Working, Needs attention or Not checked. Not checked is never counted as working.
+- **Getting started**: five steps from installed to useful, ticked off as you do them.
+- **Help and glossary** page: a diagram of how Sentinel works, what the severity levels mean, what Sentinel
+  will not do, and every term explained without jargon. Dotted-underlined words explain themselves on hover.
+- Navigation groups renamed in plain words (Your security, Monitoring, Reports and tools, Setup and help).
+
+### Staying current with new vulnerabilities
+- Software Sentinel already knows about is now re-compared with the latest published vulnerability data every
+  day, without waiting for a new scan. Before, an unchanged computer kept yesterday's answer until it was
+  scanned again (audit item DA-12).
+- **New security problems, checked daily** panel on the Overview and Vulnerabilities pages: what was newly
+  found on your devices this week, which of it attackers are known to be using, and when data was last fetched.
+- Checks themselves still change only when Sentinel is updated. That is deliberate and is explained on the
+  Help page: a security tool that downloads and runs new instructions by itself is an attack route.
+
+### New checks
+- Windows: SMB version 1 (the protocol WannaCry spread through), WDigest plain-text passwords in memory,
+  AutoPlay for USB drives, Remote Assistance invitations.
+- Linux: eight kernel self-protection settings.
+
+### Fixes
+- The score's "not checked for vulnerabilities" note was missing when lookups were switched off entirely
+  (the most important case). It now appears.
+
+### Dependencies
+- Dashboard libraries updated (18 packages). TypeScript 7 is held back because the API type generator supports
+  TypeScript 5 only; Dependabot now sends major versions as separate pull requests.
+
 ## Unreleased
 
 ### 2026-12-03 — repository audit and security foundation

@@ -81,6 +81,8 @@ without following a link), AG-18 in part (the agent waits up to two minutes for 
 starting, then exits with one line instead of a traceback), D-22 (an empty tree passed to the engine is used), D-23 (timestamps without
 a zone are read as UTC).
 
+Fixed later (2026-12-10): DA-12 (unchanged inventory is re-matched daily).
+
 Open: SA-05, SA-07, SA-09 to SA-11, SA-13 to SA-15, SA-12 beyond the detection endpoint, the rest of AG-16 (`/proc` is readable as a whole tree) and AG-18 (only the direct child of a timed-out command is
 killed), D-24,
 D-25, DA-12 to DA-19. DA-20 (seal and sign in two commits) is mitigated: an interrupted seal is now resumed

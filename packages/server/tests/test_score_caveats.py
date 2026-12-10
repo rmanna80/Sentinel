@@ -64,12 +64,12 @@ def test_software_never_matched_against_vulnerability_data_is_called_out(db):
     scan = _scan(db, d)
     for i in range(300):
         db.add(SoftwareRecord(device_id=d.id, name=f"pkg{i}", version="1", ecosystem="pypi", source="pip",
-                              last_scan_id=scan.id, match_status="pending" if i % 2 else "error"))
+                              last_scan_id=scan.id, match_status=("pending", "error", "no_source")[i % 3]))
     db.add(SoftwareRecord(device_id=d.id, name="gone", version="1", ecosystem="pypi", source="pip",
                           is_present=False, match_status="pending"))
     db.flush()
     p = device_posture(db, d.id, 0.75)
     assert p.score == 100  # the posture number stands, with its limit stated next to it
-    assert any(c.startswith("300 of 300 installed software items have not been checked") for c in p.caveats)
+    assert any(c.startswith("300 of 300 installed programs have not been checked") for c in p.caveats)
     fleet = fleet_posture(db, [d.id, _device(db, "other").id], 0.75)
-    assert any("1 device(s) have installed software that has not been checked" in c for c in fleet.caveats)
+    assert any("1 device(s) have installed programs that have not been checked" in c for c in fleet.caveats)

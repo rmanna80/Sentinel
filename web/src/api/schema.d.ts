@@ -586,6 +586,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dashboard/briefing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Briefing
+         * @description The overview in plain words: a verdict, the basic protections, first steps and what is new.
+         */
+        get: operations["briefing_api_dashboard_briefing_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/audit": {
         parameters: {
             query?: never;
@@ -2390,6 +2410,17 @@ export interface components {
             /** Note */
             note: string;
         };
+        /** Briefing */
+        Briefing: {
+            verdict: components["schemas"]["Verdict"];
+            /** Essentials */
+            essentials: components["schemas"]["Essential"][];
+            /** Getting Started */
+            getting_started: components["schemas"]["Step"][];
+            /** Setup Complete */
+            setup_complete: boolean;
+            whats_new: components["schemas"]["WhatsNew"];
+        };
         /** CaptureDetail */
         CaptureDetail: {
             /** Id */
@@ -3195,6 +3226,24 @@ export interface components {
             expires_at: string;
             /** Command */
             command: string;
+        };
+        /** Essential */
+        Essential: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** What */
+            what: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "problem" | "unknown";
+            /** Detail */
+            detail: string;
+            /** Link */
+            link?: string | null;
         };
         /**
          * EventKind
@@ -4289,6 +4338,30 @@ export interface components {
             /** Scans */
             scans: components["schemas"]["ScanOut"][];
         };
+        /** NewVulnerability */
+        NewVulnerability: {
+            /** Finding Id */
+            finding_id: number;
+            /** Title */
+            title: string;
+            /** Severity */
+            severity: string;
+            /** Device */
+            device: string;
+            /** Software */
+            software: string | null;
+            /** Cve Id */
+            cve_id: string | null;
+            /** Known Exploited */
+            known_exploited: boolean;
+            /**
+             * First Seen At
+             * Format: date-time
+             */
+            first_seen_at: string;
+            /** Published */
+            published: string | null;
+        };
         /** NotificationOut */
         NotificationOut: {
             /** Id */
@@ -5256,6 +5329,19 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** Step */
+        Step: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Why */
+            why: string;
+            /** Done */
+            done: boolean;
+            /** Link */
+            link: string;
+        };
         /** SyncAccepted */
         SyncAccepted: {
             /** Requested */
@@ -5413,6 +5499,22 @@ export interface components {
             /** Context */
             ctx?: Record<string, never>;
         };
+        /** Verdict */
+        Verdict: {
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "good" | "attention" | "risk" | "unknown";
+            /** Headline */
+            headline: string;
+            /** Detail */
+            detail: string;
+            /** Next Step */
+            next_step: string;
+            /** Next Link */
+            next_link: string;
+        };
         /** VulnDetail */
         VulnDetail: {
             /** Vuln Id */
@@ -5520,6 +5622,33 @@ export interface components {
             new: number;
             /** Resolved */
             resolved: number;
+        };
+        /** WhatsNew */
+        WhatsNew: {
+            /** Lookups On */
+            lookups_on: boolean;
+            /** Sources On */
+            sources_on: string[];
+            /** Sources Off */
+            sources_off: string[];
+            /** Last Checked At */
+            last_checked_at: string | null;
+            /** Days */
+            days: number;
+            /** New For You */
+            new_for_you: components["schemas"]["NewVulnerability"][];
+            /** New For You Total */
+            new_for_you_total: number;
+            /** Known Exploited Open */
+            known_exploited_open: number;
+            /** Catalog Additions */
+            catalog_additions: number | null;
+            /** Programs Checked */
+            programs_checked: number;
+            /** Programs Total */
+            programs_total: number;
+            /** Summary */
+            summary: string;
         };
         /** ObservationOut */
         sentinel_server__phases__field_data__ObservationOut: {
@@ -6713,6 +6842,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Overview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    briefing_api_dashboard_briefing_get: {
+        parameters: {
+            query?: {
+                device_id?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Briefing"];
                 };
             };
             /** @description Validation Error */

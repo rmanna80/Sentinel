@@ -15,6 +15,8 @@ from ..db import get_db
 from ..deps import AuthContext, current_auth, settings_dep
 from ..models import Alert, Device, FindingRecord, LogEventRecord, Scan, Schedule, now
 from ..schemas import DeviceSummary, FindingOut, ScanOut
+from ..services.briefing import Briefing
+from ..services.briefing import build as build_briefing
 from ..services.findings import OPEN
 from ..services.scoring import fleet_posture
 from .devices import summarize
@@ -162,3 +164,12 @@ def overview(device_id: int | None = None, days: int = Query(30, ge=1, le=365),
 
 def _unused(_: Any) -> None:  # pragma: no cover
     pass
+
+
+@router.get("/briefing", response_model=Briefing)
+def briefing(device_id: int | None = None, auth: AuthContext = Depends(current_auth),
+             db: Session = Depends(get_db)) -> Briefing:
+    """The overview in plain words: a verdict, the basic protections, first steps and what is new."""
+    devices = db.execute(select(Device.id).where(Device.is_active.is_(True))).scalars().all()
+    ids = [d for d in devices if device_id is None or d == device_id]
+    return build_briefing(db, ids)

@@ -679,3 +679,47 @@ def test_nothing_leaves_the_machine_until_an_integration_is_enabled(make_agent, 
     assert calls == []
     with session_scope() as db:
         assert db.query(OutboundRequest).count() == 0
+
+
+# =========================================================================== new advisories, unchanged machine (DA-12)
+
+
+def test_an_advisory_published_after_the_scan_is_matched_without_a_new_scan(make_agent, browser, intel, monkeypatch):
+    """Software that was clean yesterday can be known-vulnerable today without changing. The comparison is
+    repeated daily against the existing inventory; nobody has to remember to scan."""
+    Inv = inventory_check("test.inventory")
+    agent = make_agent([Inv], DEB)
+    agent.scan(inventory(pkg("openssl", "3.0.11-1~deb12u2", "Debian:12")), scan_type="inventory")
+    tick()
+    assert vuln_findings(browser, agent.device_id) == []  # nothing is known about this version yet
+    posts = intel.count("api.osv.dev", "/v1/querybatch")
+
+    setup_osv(intel)  # the advisory is published
+
+    tick(timedelta(hours=2), monkeypatch)  # the same day: yesterday's answer still stands, nothing is asked
+    assert vuln_findings(browser, agent.device_id) == []
+    assert intel.count("api.osv.dev", "/v1/querybatch") == posts
+
+    tick(timedelta(hours=25), monkeypatch)  # a day later, with no scan in between
+    found = vuln_findings(browser, agent.device_id)
+    assert [f["cve_id"] for f in found] == ["CVE-2026-1111"] and found[0]["status"] == "new"
+    notices = browser.get("/api/notifications").json()
+    notices = notices["items"] if isinstance(notices, dict) else notices
+    assert any("CVE-2026-1111" in (n["title"] + (n.get("body") or "")) or "openssl" in n["title"].lower() for n in notices)
+
+
+def test_daily_rematch_stays_off_when_the_source_is_off(make_agent, browser, intel, monkeypatch):
+    from sentinel_server.services.app_settings import set_setting
+
+    Inv = inventory_check("test.inventory")
+    agent = make_agent([Inv], DEB)
+    agent.scan(inventory(pkg("openssl", "3.0.11-1~deb12u2", "Debian:12")), scan_type="inventory")
+    tick()
+    osv_calls = intel.count("api.osv.dev")
+    with session_scope() as db:
+        current = dict(app_settings.get_setting(db, "integrations"))
+        current["osv"] = {**current.get("osv", {}), "enabled": False}
+        set_setting(db, "integrations", current)
+    setup_osv(intel)
+    tick(timedelta(hours=25), monkeypatch)
+    assert intel.count("api.osv.dev") == osv_calls and vuln_findings(browser, agent.device_id) == []  # nothing asked
