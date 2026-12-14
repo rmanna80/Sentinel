@@ -11,13 +11,16 @@ import httpx
 
 from .. import __version__
 from ..config import get_settings
-from ..db import session_scope
+from ..db import session_scope, violations, write_lock_held_by_this_thread
 from ..models import OutboundRequest
 
 log = logging.getLogger(__name__)
 
 USER_AGENT = f"Sentinel-Security-Assistant/{__version__} (local-first; self-hosted)"
 _SECRET_PARAM_NAMES = {"apikey", "api_key", "key", "token", "access_token"}
+
+# Tests turn this on so an outside call under the write lock fails loudly instead of logging a warning.
+STRICT_WRITE_LOCK = False
 
 _transport: httpx.BaseTransport | None = None  # tests can install a mock transport
 
@@ -43,6 +46,22 @@ def _loggable_path(url: str, params: dict[str, Any] | None) -> tuple[str, str]:
     clean = {k: ("[REDACTED]" if k.lower() in _SECRET_PARAM_NAMES else v) for k, v in query.items()}
     path = parts.path + (("?" + urlencode(clean, doseq=True)) if clean else "")
     return parts.hostname or "", path[:1024]
+
+
+def check_no_write_lock(what: str) -> None:
+    """Slow outside work must not start while this thread holds the database's write lock.
+
+    Doing so stalls every other write for as long as the outside call takes. It is reported, not refused:
+    the call itself is still correct, and a log line that names the caller is what gets it fixed.
+    """
+    held = write_lock_held_by_this_thread()
+    if held is None:
+        return
+    message = f"{what} started inside an open database write transaction (it began with: {held})"
+    violations.append(message)
+    if STRICT_WRITE_LOCK:
+        raise AssertionError(message)
+    log.warning("%s. Other writes wait until it finishes.", message)
 
 
 def _log(integration: str, method: str, host: str, path: str, purpose: str, payload_summary: str,
@@ -82,6 +101,7 @@ def request(
         raise OutboundError("integrations must use HTTPS")
     hdrs = {"User-Agent": USER_AGENT, "Accept": "application/json"}
     hdrs.update(headers or {})
+    check_no_write_lock(f"an outbound request to {urlsplit(url).hostname} ({integration})")
     host, path = _loggable_path(url, params)
     if log_path is not None:
         path = log_path[:1024]
@@ -106,6 +126,7 @@ def request(
 def record_outbound(integration: str, method: str, host: str, path: str, purpose: str, payload_summary: str,
                     *, status_code: int | None = None, duration_ms: int = 0, error: str | None = None) -> None:
     """Log traffic that does not go through ``request`` (for example SMTP) on the Outbound data page."""
+    check_no_write_lock(f"outside traffic to {host} ({integration})")
     _log(integration, method, host, path, purpose, payload_summary, status_code, duration_ms, error)
 
 

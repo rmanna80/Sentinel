@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sentinel_core.local_secrets import write_private_text
 from sqlalchemy import func, select
+from sqlalchemy.exc import OperationalError
 
 from . import __version__, audit, phases
 from .config import Settings, get_settings
@@ -134,6 +135,18 @@ def create_app(settings: Settings | None = None, *, start_background: bool = Tru
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, exc: HTTPException) -> JSONResponse:
         return JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers=exc.headers)
+
+    @app.exception_handler(OperationalError)
+    async def database_busy(request: Request, exc: OperationalError) -> JSONResponse:
+        # SQLite gave up waiting for the write lock. Nothing was saved and nothing is damaged; the caller
+        # should simply try again, so say that instead of "Internal error" (the agent already retries).
+        if "database is locked" not in str(exc.orig).lower():
+            return await unexpected_error(request, exc)
+        log.warning("database busy on %s %s: another write held the lock for the whole wait; answered 503. "
+                    "A 'write transaction stayed open' line near this one names what held it.",
+                    request.method, request.url.path)
+        return JSONResponse({"detail": "Sentinel is busy saving other data. Nothing was lost; try again in a "
+                                       "few seconds."}, status_code=503, headers={"Retry-After": "5"})
 
     @app.exception_handler(Exception)
     async def unexpected_error(request: Request, exc: Exception) -> JSONResponse:

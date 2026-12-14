@@ -21,6 +21,23 @@ from sentinel_server.services import secrets
 PASSWORD = "correct-horse-battery-9"
 
 
+@pytest.fixture(autouse=True)
+def _no_outside_calls_under_the_write_lock(request, monkeypatch) -> Iterator[None]:
+    """Every test fails if code reaches the network, email or the AI model while holding SQLite's write lock,
+    or opens a second writing connection under it. Breaches are collected too, because much of the server
+    catches and logs unexpected errors and would otherwise hide the failure."""
+    from sentinel_server import db
+    from sentinel_server.integrations import http
+
+    monkeypatch.setattr(http, "STRICT_WRITE_LOCK", True)
+    monkeypatch.setattr(db, "STRICT_NESTED_WRITES", True)
+    db.violations.clear()
+    yield
+    found, db.violations[:] = list(db.violations), []
+    if not request.node.get_closest_marker("expects_lock_breach"):
+        assert not found, found
+
+
 @pytest.fixture
 def settings(tmp_path, monkeypatch) -> Settings:
     monkeypatch.setenv("SENTINEL_MODE", "test")
