@@ -162,6 +162,9 @@ def ollama_config(db: Session) -> OllamaConfig:
 def _client(cfg: OllamaConfig, timeout: float) -> httpx.Client:
     # Loopback only (checked before every use), so this bypasses the outbound-internet helper.
     # trust_env=False keeps proxy settings from routing local traffic elsewhere.
+    from ..integrations.http import check_no_write_lock
+
+    check_no_write_lock("a request to the local AI model")  # generation can take minutes
     return httpx.Client(base_url=cfg.url, timeout=httpx.Timeout(timeout), transport=_transport,
                         follow_redirects=False, trust_env=False)
 

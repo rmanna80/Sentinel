@@ -116,9 +116,14 @@ def seal(bind: Any | None = None) -> int:
     Refuses (returns 0, seals and signs nothing) when the database no longer ends in the entry this server
     sealed last: that is what tampering or a restored backup looks like, and neither may be signed silently.
     """
-    from .db import get_engine
+    from .db import get_engine, write_lock_held_by_this_thread
 
     engine = bind or get_engine()
+    if engine.dialect.name == "sqlite" and write_lock_held_by_this_thread() is not None:
+        # The caller is inside its own write transaction, so the lock below could never be granted. The
+        # entries stay unsealed until that transaction commits or the background loop runs, whichever is first.
+        log.debug("audit sealing postponed: this thread is inside a write transaction")
+        return 0
     db_key = audit_signing.database_key(engine)
     with _seal_lock, Session(engine) as db:
         if engine.dialect.name == "sqlite":
@@ -208,6 +213,12 @@ def reanchor(db: Session, *, force: bool = False) -> tuple[bool, str]:
 
 @event.listens_for(Session, "after_commit")
 def _seal_after_commit(session: Session) -> None:
+    # SQLAlchemy also fires this when a SAVEPOINT is released, while the surrounding transaction is still open
+    # and still holds SQLite's write lock. Sealing then would open a second connection and wait for a lock this
+    # very thread is holding: 30 seconds of nothing, during which every other write (sign-ins, agent check-ins)
+    # times out with "database is locked". Only the outermost commit seals.
+    if session.in_nested_transaction():
+        return
     if session.info.pop("audit_pending", False):
         try:
             seal(session.get_bind())

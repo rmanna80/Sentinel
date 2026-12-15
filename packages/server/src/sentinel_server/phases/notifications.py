@@ -146,6 +146,7 @@ def _send(cfg: dict[str, Any], subject: str, body: str, item_count: int = 1) -> 
 
     outbound.ensure_outbound_allowed()
     host = cfg["smtp_host"].strip()
+    outbound.check_no_write_lock(f"sending email through {host}")
     summary = (f"{item_count} notification title(s), times and dashboard paths, to "
                + ", ".join(_mask(a) for a in _recipients(cfg["email_to"])))
     started = monotonic()

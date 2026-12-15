@@ -3,6 +3,25 @@
 What changed, newest first. No version has been released yet: everything below is on the way to 0.2.0. Dates
 are when the work landed in the repository.
 
+## Unreleased (2026-12-14): "database is locked" lockout fixed
+
+### Fixed
+- **Sign-in and agent check-ins failing with "database is locked".** When incoming event logs opened an
+  incident, the server tried to seal the new audit entry while the transaction that wrote it was still open.
+  Sealing needs the database's write lock on a second connection, the first connection was still holding it,
+  and the two waited on each other for 30 seconds. Every other write during that time (signing in, an agent
+  reporting in) timed out with an internal error. Sealing now waits for the outermost commit. Introduced on
+  2026-12-03 with the audit anchor.
+
+### Added
+- A write transaction that stays open longer than 5 seconds is named in the server log, with the statement
+  that started it, so the cause of a lock is visible instead of only its victims.
+- The server logs a warning if it reaches the internet, sends email or calls the local AI model while holding
+  the write lock, and an error if a second connection tries to write under it. In the test suite both fail
+  the test, including when the surrounding code would have swallowed the error.
+- A request that still loses the wait for the lock gets "busy, try again in a few seconds" (HTTP 503 with
+  Retry-After) instead of "Internal error" and a page of traceback.
+
 ## Unreleased (2026-12-10): easier to read, more checks, same-day vulnerability matching
 
 ### For people new to Sentinel

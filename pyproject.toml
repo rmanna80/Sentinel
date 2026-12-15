@@ -32,6 +32,7 @@ dev = [
 testpaths = ["packages/core/tests", "packages/agent/tests", "packages/detect/tests", "packages/server/tests"]
 addopts = "-q --import-mode=importlib"
 filterwarnings = ["ignore::DeprecationWarning:passlib.*", "ignore:Using `httpx` with `starlette.testclient`"]
+markers = ["expects_lock_breach: the test breaks write-lock discipline on purpose"]
 
 [tool.ruff]
 line-length = 125
