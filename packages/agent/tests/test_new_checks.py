@@ -98,3 +98,26 @@ def test_every_command_a_check_module_defines_is_on_that_modules_allowlist():
             if isinstance(value, CommandSpec) and value not in declared:
                 missing.append(f"{module_name}.{name}")
     assert missing == []
+
+
+def test_every_program_a_check_runs_is_one_the_agent_can_locate():
+    """Declaring a command is one gate; the agent also only starts programs from a fixed list of names and
+    places. `net.neighbors` declared `arp` and `route` while neither was on the Windows list, so the check was
+    skipped as "arp.exe did not run" on every Windows computer."""
+    from sentinel_agent import checks as registry
+    from sentinel_agent.executables import LINUX_TOOLS, WINDOWS_TOOLS
+    from sentinel_core.models import Platform
+
+    # Programs that exist on only one system, named by a check that covers both.
+    only_on = {"arp": Platform.WINDOWS, "route": Platform.WINDOWS, "powershell": Platform.WINDOWS,
+               "ip": Platform.LINUX, "resolvectl": Platform.LINUX}
+    allowed = {Platform.WINDOWS: WINDOWS_TOOLS, Platform.LINUX: LINUX_TOOLS}
+    missing = []
+    for check in registry.ALL_CHECKS:
+        for spec in check.commands:
+            for platform in check.platforms:
+                if only_on.get(spec.executable, platform) is not platform:
+                    continue
+                if spec.executable not in allowed[platform]:
+                    missing.append(f"{check.id}: {spec.executable} on {platform.value}")
+    assert missing == []

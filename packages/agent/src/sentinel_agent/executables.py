@@ -106,27 +106,38 @@ def _system32() -> Path | None:
     return root / "System32"
 
 
+# The only Windows programs the agent may start, and where each must be. A name that is not here cannot be
+# run at all, whatever a check asks for.
+_WINDOWS_SYSTEM: dict[str, list[str]] = {
+    "powershell": ["WindowsPowerShell", "v1.0", "powershell.exe"],
+    "wevtutil": ["wevtutil.exe"],
+    "netsh": ["netsh.exe"],
+    "net": ["net.exe"],
+    "manage-bde": ["manage-bde.exe"],
+    "arp": ["arp.exe"],
+    "route": ["route.exe"],
+}
+_WINDOWS_PROGRAM_FILES: dict[str, tuple[str, str]] = {
+    "nmap": ("Nmap", "nmap.exe"),
+    "clamscan": ("ClamAV", "clamscan.exe"),
+}
+WINDOWS_TOOLS = frozenset(_WINDOWS_SYSTEM) | frozenset(_WINDOWS_PROGRAM_FILES)
+
+
 def _windows_candidates(name: str) -> list[Path]:
-    s32 = _system32()
-    pf = known_folder(FOLDERID_PROGRAM_FILES)
-    pf86 = known_folder(FOLDERID_PROGRAM_FILES_X86)
-    system: dict[str, list[str]] = {
-        "powershell": ["WindowsPowerShell", "v1.0", "powershell.exe"],
-        "wevtutil": ["wevtutil.exe"],
-        "netsh": ["netsh.exe"],
-        "net": ["net.exe"],
-        "manage-bde": ["manage-bde.exe"],
-    }
-    if name in system:
-        return [s32.joinpath(*system[name])] if s32 is not None else []
-    program_files: dict[str, list[tuple[Path | None, str, str]]] = {
-        "nmap": [(pf86, "Nmap", "nmap.exe"), (pf, "Nmap", "nmap.exe")],
-        "clamscan": [(pf, "ClamAV", "clamscan.exe"), (pf86, "ClamAV", "clamscan.exe")],
-    }
-    return [base / folder / exe for base, folder, exe in program_files.get(name, []) if base is not None]
+    if name in _WINDOWS_SYSTEM:
+        s32 = _system32()
+        return [s32.joinpath(*_WINDOWS_SYSTEM[name])] if s32 is not None else []
+    if name not in _WINDOWS_PROGRAM_FILES:
+        return []
+    folder, exe = _WINDOWS_PROGRAM_FILES[name]
+    bases = [known_folder(FOLDERID_PROGRAM_FILES_X86), known_folder(FOLDERID_PROGRAM_FILES)]
+    if name == "clamscan":
+        bases.reverse()
+    return [base / folder / exe for base in bases if base is not None]
 
 
-_LINUX_TOOLS = frozenset(
+LINUX_TOOLS = _LINUX_TOOLS = frozenset(
     {
         "journalctl", "dpkg-query", "rpm", "apt", "ss", "systemctl", "ufw", "nft", "sshd",
         "nmap", "clamscan", "lsblk", "findmnt", "ip", "resolvectl", "iptables", "getent",
