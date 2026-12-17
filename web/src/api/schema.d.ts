@@ -5606,6 +5606,8 @@ export interface components {
             nvd_undecidable: number;
             /** Not Compared Reasons */
             not_compared_reasons: string[];
+            /** Covered Programs */
+            covered_programs: string[];
             /** Last Matched At */
             last_matched_at: string | null;
             /** Sources */

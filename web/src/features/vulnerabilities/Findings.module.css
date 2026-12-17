@@ -160,3 +160,13 @@
   color: var(--sn-text-3);
   margin-top: 2px;
 }
+
+.coverageNote {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--sn-text-3);
+  background: var(--sn-surface-2, transparent);
+  font-size: var(--mantine-font-size-sm);
+  color: var(--sn-text-2);
+  line-height: 1.55;
+}

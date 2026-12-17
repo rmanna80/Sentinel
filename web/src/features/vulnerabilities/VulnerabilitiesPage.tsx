@@ -22,14 +22,27 @@ import { FindingsTab } from "./FindingsPage";
 export function VulnerabilitiesPage() {
   const [params, setParams] = useSearchParams();
   const tab = params.get("tab") === "software" ? "software" : "findings";
+  // Arriving from one check on a scan ("1 finding" on the encryption row): show that check's findings at
+  // the top. The week's news and the whole-inventory summary would push the thing that was clicked for
+  // off the screen and make the page look like the wrong one.
+  const focusedCheck = tab === "findings" ? params.get("check_id") : null;
   return (
     <>
       <PageHeader
         title="Vulnerabilities"
         description="Everything the scans found, and known security flaws in the programs you have installed. Most serious first; each one says how to fix it."
       />
-      <WhatsNew />
-      <SummaryStrip />
+      {focusedCheck ? (
+        <div className={classes.coverageNote} role="status" style={{ marginTop: 0, marginBottom: 12 }}>
+          Showing only what one check found: <span className="sn-mono">{focusedCheck}</span>.{" "}
+          <Link to="/vulnerabilities">Show everything</Link>
+        </div>
+      ) : (
+        <>
+          <WhatsNew />
+          <SummaryStrip />
+        </>
+      )}
       <Tabs
         value={tab}
         onChange={(v) => setParams(v === "software" ? { tab: "software" } : {}, { replace: true })}
@@ -71,7 +84,7 @@ function SummaryStrip() {
   return <SummaryBody s={summary.data} />;
 }
 
-function SummaryBody({ s }: { s: VulnSummary }) {
+export function SummaryBody({ s }: { s: VulnSummary }) {
   const items = s.items;
   const scanned = items.matched + items.no_source + items.error + items.pending;
   return (
@@ -127,6 +140,20 @@ function SummaryBody({ s }: { s: VulnSummary }) {
           </div>
         </div>
       </div>
+      {items.no_source ? (
+        <div className={classes.coverageNote} role="note">
+          <strong>
+            Why only {items.matched} of {scanned}?
+          </strong>{" "}
+          Sentinel reports a weakness only when it can tie an installed program to an exact entry in a public
+          vulnerability list. Guessing from a similar name would raise false alarms. Today that covers Windows
+          itself, developer packages, and {s.covered_programs.length} widely used programs
+          {s.covered_programs.length ? ` (${s.covered_programs.slice(0, 6).join(", ")} and others)` : ""}. The other{" "}
+          {items.no_source} were <strong>not checked</strong>, which is not the same as safe: keep them updated
+          from their makers.{" "}
+          <Link to="/vulnerabilities?tab=software&status=no_source">See which programs were not checked</Link>
+        </div>
+      ) : null}
       {s.not_compared_reasons.length || s.nvd_undecidable || s.nvd_not_enriched ? (
         <ul className={classes.refs} style={{ marginTop: 10, color: "var(--sn-text-2)" }}>
           {s.not_compared_reasons.map((r) => (
@@ -196,7 +223,8 @@ function SoftwareTab() {
   const [search, setSearch] = useState("");
   const [q] = useDebouncedValue(search, 300);
   const [ecosystem, setEcosystem] = useState("");
-  const [status, setStatus] = useState("");
+  const [params] = useSearchParams();
+  const [status, setStatus] = useState(params.get("status") ?? "");
   const [presentOnly, setPresentOnly] = useState(true);
   const [page, setPage] = useState({ limit: 100, offset: 0 });
   const query: SoftwareQuery = {
