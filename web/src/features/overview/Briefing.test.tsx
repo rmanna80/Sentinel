@@ -40,13 +40,14 @@ describe("Briefing", () => {
 
   it("shows an accepted risk as accepted, and does not count it as working", () => {
     const essentials = [
-      ...base.essentials,
+      ...base.essentials.filter((e) => e.key !== "encryption"),
       { key: "encryption", label: "Disk encryption", what: "Scrambles the disk.", state: "accepted" as const,
         detail: "You chose to accept this: The system drive is not encrypted", link: "/vulnerabilities/9" },
     ];
     renderUi(<Briefing data={{ ...base, essentials }} />);
     expect(screen.getByText("Risk accepted")).toBeInTheDocument();
-    expect(screen.getByText(/1 of 4 are working/)).toBeInTheDocument();
+    expect(screen.getByText(/1 of 3 are working/)).toBeInTheDocument();
+    expect(screen.queryByText("Not checked")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Disk encryption/ })).toHaveAttribute("href", "/vulnerabilities/9");
     expect(screen.getByText(/You chose to accept this/)).toBeInTheDocument();
   });
