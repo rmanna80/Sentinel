@@ -12,6 +12,9 @@ are when the work landed in the repository.
   allowlist. The commands are now declared, and a test fails if any check defines a command it does not
   declare.
 - The default gateway is now read from `route print -4`, the documented form of that command.
+- On Windows the check was then skipped as "arp.exe did not run": `arp` and `route` were missing from the
+  fixed list of programs the agent may start. Both are added (System32 only), and a test now compares every
+  program a check names with that list.
 
 ## Unreleased (2026-12-14): "database is locked" lockout fixed
 
