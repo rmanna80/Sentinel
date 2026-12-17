@@ -78,3 +78,23 @@ def test_kernel_settings_good_bad_and_unreadable():
     # a container or old kernel that hides a value: recorded as unreadable, never reported as a problem
     partial = KernelHardening().run(_linux({"kernel/randomize_va_space": "2"}))
     assert partial.findings == [] and partial.evidence[0].content["values"]["kernel/dmesg_restrict"] is None
+
+
+def test_every_command_a_check_module_defines_is_on_that_modules_allowlist():
+    """A check that runs a command it never declared is refused by the agent at run time. Fixture-driven tests
+    do not go through the allowlist, so `net.neighbors` shipped that way and failed on every real computer."""
+    import sys
+
+    from sentinel_agent import checks as registry
+    from sentinel_core.commands import CommandSpec
+
+    classes = list(registry.ALL_CHECKS)
+    assert len(classes) > 30
+    missing = []
+    for module_name in sorted({c.__module__ for c in classes}):
+        module = sys.modules[module_name]
+        declared = [spec for c in classes if c.__module__ == module_name for spec in c.commands]
+        for name, value in vars(module).items():
+            if isinstance(value, CommandSpec) and value not in declared:
+                missing.append(f"{module_name}.{name}")
+    assert missing == []

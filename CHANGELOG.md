@@ -3,6 +3,16 @@
 What changed, newest first. No version has been released yet: everything below is on the way to 0.2.0. Dates
 are when the work landed in the repository.
 
+## Unreleased (2026-12-17): "Devices on the network" works on a real computer
+
+### Fixed
+- **The device list was always empty.** The `net.neighbors` check never declared the commands it runs, so the
+  agent's allowlist refused them ("command 'arp.table' is not registered") and the check ended in an error
+  on every real Windows or Linux computer. The tests fed it recorded output and so never went through the
+  allowlist. The commands are now declared, and a test fails if any check defines a command it does not
+  declare.
+- The default gateway is now read from `route print -4`, the documented form of that command.
+
 ## Unreleased (2026-12-14): "database is locked" lockout fixed
 
 ### Fixed

@@ -30,7 +30,9 @@ IP_NEIGH = CommandSpec("ip.neigh", "ip", ("-j", "neigh", "show"), timeout=15)
 IP_DEFAULT_ROUTE = CommandSpec("ip.route_default", "ip", ("-j", "route", "show", "default"), timeout=15)
 IP6_DEFAULT_ROUTE = CommandSpec("ip.route6_default", "ip", ("-j", "-6", "route", "show", "default"), timeout=15)
 ARP_TABLE = CommandSpec("arp.table", "arp", ("-a",), timeout=20)
-ROUTE_PRINT = CommandSpec("route.print_v4", "route", ("print", "-4", "0.0.0.0"), timeout=20)  # noqa: S104 - a route filter, not a bind address
+# The whole IPv4 table, without a destination filter: `route print -4` is the documented form, and the default
+# route is picked out of it below.
+ROUTE_PRINT = CommandSpec("route.print_v4", "route", ("print", "-4"), timeout=20)
 
 _MAC = re.compile(r"^[0-9a-f]{2}([:-][0-9a-f]{2}){5}$")
 _ARP_LINE = re.compile(r"^\s*(\d{1,3}(?:\.\d{1,3}){3})\s+([0-9a-fA-F]{2}(?:-[0-9a-fA-F]{2}){5})\b")
@@ -123,6 +125,8 @@ class NetworkNeighbors(Check):
     title = "Devices seen on the local network"
     category = "network"
     platforms = BOTH
+    # Every command the check may run. The agent refuses anything not listed here.
+    commands = (IP_NEIGH, IP_DEFAULT_ROUTE, IP6_DEFAULT_ROUTE, ARP_TABLE, ROUTE_PRINT)
     data_collected = ("The IP and hardware (MAC) addresses of devices this computer has recently communicated with "
                       "on its own network, read from the operating system's neighbour table. Nothing is sent.")
 
