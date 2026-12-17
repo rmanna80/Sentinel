@@ -5,6 +5,14 @@ are when the work landed in the repository.
 
 ## Unreleased (2026-12-17): "Devices on the network" works on a real computer
 
+### Fixed (Overview honesty)
+- **A problem you accepted was shown as "Working".** An unencrypted drive marked "accepted risk" made the
+  Disk encryption tile say Working. Tiles now have a fourth state, "Risk accepted", which names the accepted
+  problem, links to it, and is never counted as working. The verdict says how many accepted problems it
+  left out.
+- The verdict now mentions lower-priority alerts that are waiting for review, so "No problems found" no
+  longer sits silently beside a count on the notification bell. They do not change the verdict.
+
 ### Fixed
 - **The device list was always empty.** The `net.neighbors` check never declared the commands it runs, so the
   agent's allowlist refused them ("command 'arp.table' is not registered") and the check ended in an error
