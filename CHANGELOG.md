@@ -12,8 +12,6 @@ are when the work landed in the repository.
   left out.
 - The verdict now mentions lower-priority alerts that are waiting for review, so "No problems found" no
   longer sits silently beside a count on the notification bell. They do not change the verdict.
-- The agent no longer prints "the server did not answer" when the server answered with an error; it prints
-  the status code and the server's explanation.
 
 ### Fixed
 - **The device list was always empty.** The `net.neighbors` check never declared the commands it runs, so the

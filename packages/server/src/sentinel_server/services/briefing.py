@@ -258,8 +258,8 @@ def verdict(db: Session, device_ids: list[int], rows: list[Essential]) -> Verdic
                        next_step="See recommended fixes", next_link="/vulnerabilities")
     return Verdict(level="good", headline="No problems found",
                    detail="The last scan found nothing that needs fixing. That means the things Sentinel checked look "
-                          "right; it is not a guarantee that nothing is wrong. " + _alerts_note(waiting) + _accepted_note(accepted)
-                          + _unknown_note(unknown),
+                          "right; it is not a guarantee that nothing is wrong. "
+                          + _alerts_note(waiting) + _accepted_note(accepted) + _unknown_note(unknown),
                    next_step="See what was checked", next_link=f"/scans/{scans[0].id}")
 
 
