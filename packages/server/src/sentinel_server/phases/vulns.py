@@ -135,6 +135,8 @@ class VulnSummary(BaseModel):
     nvd_not_enriched: int
     nvd_undecidable: int
     not_compared_reasons: list[str]
+    # The Windows programs Sentinel can identify exactly in NVD. Shown so "8 of 79 compared" has an answer.
+    covered_programs: list[str]
     last_matched_at: datetime | None
     sources: list[IntelSourceStatus]
 
@@ -319,6 +321,7 @@ def vulnerability_summary(device_id: int | None = None, auth: AuthContext = Depe
         with_fixed_version=sum(1 for f in findings if f.fixed_version),
         items=_counts(all_rows), items_by_ecosystem={k: _counts(v) for k, v in sorted(per_eco.items())},
         nvd_not_enriched=len(not_enriched), nvd_undecidable=len(undecidable), not_compared_reasons=reasons,
+        covered_programs=sorted({app.label for app in nvd.CURATED_APPS}, key=str.lower),
         last_matched_at=max(processed) if processed else None, sources=_source_statuses(db),
     )
 

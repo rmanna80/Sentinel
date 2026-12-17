@@ -32,6 +32,20 @@ def _settings(args: argparse.Namespace) -> Settings:
     return settings
 
 
+def _port_is_free(port: int) -> bool:
+    """Whether 127.0.0.1:<port> can be bound right now. Bind only; nothing is sent."""
+    import socket
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        if os.name == "posix":
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)  # matches how the server itself binds
+        try:
+            probe.bind(("127.0.0.1", port))
+        except OSError:
+            return False
+    return True
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     import uvicorn
 
@@ -39,6 +53,16 @@ def cmd_serve(args: argparse.Namespace) -> int:
     if settings.host not in ("127.0.0.1", "localhost", "::1"):
         print("Refusing to listen on a non-loopback address. Sentinel serves this machine only.", file=sys.stderr)
         return 2
+    if not _port_is_free(settings.port):
+        # Without this the server starts up, fails to take the port and shuts down again behind a Windows
+        # socket error that reads like a crash. The usual cause is an older copy still running.
+        print(f"Sentinel cannot start: port {settings.port} on this computer is already in use.\n"
+              "The usual reason is that a copy of Sentinel is already running, possibly an older one started "
+              "at sign-in or in another window.\n"
+              "  Windows: run scripts\\start.ps1 (it stops the old copy and starts this one), or "
+              "scripts\\stop.ps1 to only stop it.\n"
+              f"  Or use another port: sentinel-server serve --port {settings.port + 1}", file=sys.stderr)
+        return 3
     from .app import create_app
 
     if os.name == "posix":
@@ -68,16 +92,22 @@ def cmd_reset_password(args: argparse.Namespace) -> int:
 
     settings = _settings(args)
     init_engine(settings.db_url)
+    # Check the name before asking for a password: nobody should type a new password twice to learn they
+    # misremembered the username.
+    with session_scope() as db:
+        names = list(db.execute(select(User.username).order_by(User.id)).scalars())
+    if args.username not in names:
+        known = ("The usernames that can sign in are: " + ", ".join(names) + "." if names
+                 else "No account exists yet; open the dashboard to run first-time setup.")
+        print(f"There is no user named {args.username!r}. {known}", file=sys.stderr)
+        return 2
     password = getpass.getpass("New password: ")
     problems = password_problems(password, args.username)
     if problems:
         print(" ".join(problems), file=sys.stderr)
         return 2
     with session_scope() as db:
-        user = db.execute(select(User).where(User.username == args.username)).scalar_one_or_none()
-        if user is None:
-            print("No such user", file=sys.stderr)
-            return 2
+        user = db.execute(select(User).where(User.username == args.username)).scalar_one()
         user.password_hash = hash_password(password)
         user.failed_logins = 0
         user.locked_until = None

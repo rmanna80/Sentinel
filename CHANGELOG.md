@@ -3,6 +3,27 @@
 What changed, newest first. No version has been released yet: everything below is on the way to 0.2.0. Dates
 are when the work landed in the repository.
 
+## Unreleased (2026-12-17): starting Sentinel, and answers to the questions a first look raises
+
+### Added
+- **`scripts\start.ps1`: one command to start Sentinel fresh.** Stops any running copy (other windows and the
+  hidden sign-in tasks), installs dependencies, rebuilds the dashboard when its source has changed, starts
+  the server and agent in two titled windows, waits for the server to answer, and opens the dashboard.
+  `-Update` pulls first. `scripts\stop.ps1` stops everything and never touches a process that is not Sentinel.
+- The dashboard build records which source it was built from, so "is the dashboard out of date?" has an answer.
+
+- **"Why only 8 of 79?"** The Vulnerabilities page now explains partial coverage in plain words: a weakness
+  is reported only for a program Sentinel can tie to an exact entry in a public list, the rest were not
+  checked (which is not the same as safe), and a link lists them.
+
+### Fixed
+- Clicking a check's finding count on a scan opened the Vulnerabilities page with the week's news and the
+  inventory summary above the filtered list, so it looked like the wrong page. Arriving from a check now
+  shows that check's findings first, with a "Show everything" link.
+- Starting a second server printed a Windows socket error after "startup complete". It now says the port is
+  in use, that an older copy is the usual cause, and what to run.
+- `reset-password` with a name that does not exist now lists the names that do, before asking for a password.
+
 ## Unreleased (2026-12-17): "Devices on the network" works on a real computer
 
 ### Fixed (Overview honesty)
