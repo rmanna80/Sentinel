@@ -70,6 +70,7 @@ To build the same zip by hand: `scripts/build-web.sh`, then `scripts/package-rel
 
 ## Recovery
 
+- "Port 8765 is already in use", or the dashboard looks like an older version after an update: an earlier copy is still running. `scripts\start.ps1` stops it and starts the current one.
 - Forgot the password: `uv run sentinel-server reset-password <username>` (local machine only; signs out every session).
 - Forgot the username: `uv run sentinel-server list-users`.
 - Change the username: `uv run sentinel-server rename-user <old> <new>` (keeps the password and all data; earlier audit entries keep the old name).
