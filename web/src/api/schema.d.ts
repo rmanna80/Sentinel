@@ -3239,7 +3239,7 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "ok" | "problem" | "unknown";
+            state: "ok" | "problem" | "accepted" | "unknown";
             /** Detail */
             detail: string;
             /** Link */

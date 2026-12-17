@@ -107,3 +107,33 @@ def test_whats_new_lists_recent_vulnerability_findings_known_exploited_first(mak
     assert w["new_for_you_total"] == 2 and w["known_exploited_open"] == 1
     assert "2 newly found weaknesses" in w["summary"] and "known to be used in real attacks" in w["summary"]
     assert _briefing(browser)["verdict"]["level"] == "risk"  # a known-exploited weakness is urgent
+
+
+def test_an_accepted_risk_is_shown_as_accepted_never_as_working(make_agent, browser):
+    """Accepting a risk is the owner's decision about a real problem. The protection is still not in place, so
+    the tile must not say "Working", and the verdict must say what it left out."""
+    agent = make_agent(CHECKS)
+    agent.scan(fixture(public_enabled=False))
+    with session_scope() as db:
+        for f in db.query(FindingRecord).filter(FindingRecord.check_id == "win.firewall.profiles"):
+            f.status = "accepted_risk"
+    b = _briefing(browser, device_id=agent.device_id)
+    firewall = {e["key"]: e for e in b["essentials"]}["firewall"]
+    assert firewall["state"] == "accepted"
+    assert firewall["detail"].startswith("You chose to accept this: ")
+    assert firewall["link"].startswith("/vulnerabilities/")
+    assert "you chose to accept" in b["verdict"]["detail"] and "not counted" in b["verdict"]["detail"]
+
+
+def test_lower_priority_alerts_are_mentioned_without_changing_the_verdict(make_agent, browser):
+    agent = make_agent(CHECKS)
+    agent.scan(fixture(public_enabled=True))
+    assert "alert" not in _briefing(browser)["verdict"]["detail"]
+    with session_scope() as db:
+        for n in range(2):
+            db.add(Alert(device_id=agent.device_id, rule_id="r", title="New service installed", severity="low",
+                         status="new", detected_at=now(), dedupe_key=f"low{n}", description="d", confidence="high",
+                         kind="verified", first_event_at=now(), last_event_at=now()))
+    v = _briefing(browser)["verdict"]
+    assert v["level"] == "good"
+    assert "2 lower-priority alerts are waiting for review" in v["detail"]

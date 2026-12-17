@@ -4,6 +4,7 @@ import {
   IconArrowRight,
   IconCheck,
   IconCircleCheck,
+  IconCircleMinus,
   IconHelpCircle,
   IconShieldCheck,
   IconShieldExclamation,
@@ -60,15 +61,20 @@ function VerdictBanner({ verdict }: { verdict: BriefingData["verdict"] }) {
   );
 }
 
-const STATE_WORD: Record<Essential["state"], string> = { ok: "Working", problem: "Needs attention", unknown: "Not checked" };
-const STATE_ICON = { ok: IconCircleCheck, problem: IconAlertTriangle, unknown: IconHelpCircle };
+const STATE_WORD: Record<Essential["state"], string> = {
+  ok: "Working",
+  problem: "Needs attention",
+  accepted: "Risk accepted",
+  unknown: "Not checked",
+};
+const STATE_ICON = { ok: IconCircleCheck, problem: IconAlertTriangle, accepted: IconCircleMinus, unknown: IconHelpCircle };
 
 function Essentials({ rows }: { rows: Essential[] }) {
   const ok = rows.filter((r) => r.state === "ok").length;
   return (
     <Panel
       title="The basics"
-      description={`The protections every computer should have. ${ok} of ${rows.length} are working; "not checked" is never counted as working.`}
+      description={`The protections every computer should have. ${ok} of ${rows.length} are working; "not checked" and "risk accepted" are never counted as working.`}
       padded={false}
     >
       <div className={classes.essentials}>
