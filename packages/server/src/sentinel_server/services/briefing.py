@@ -51,7 +51,8 @@ class Essential(BaseModel):
     key: str
     label: str
     what: str  # one sentence: what this protection is, for someone who has not heard of it
-    state: Literal["ok", "problem", "unknown"]
+    # "accepted": Sentinel found a problem here and the owner chose to live with it. Never shown as working.
+    state: Literal["ok", "problem", "accepted", "unknown"]
     detail: str
     link: str | None = None
 
@@ -149,6 +150,11 @@ def essentials(db: Session, device_ids: list[int]) -> list[Essential]:
             FindingRecord.device_id.in_(device_ids), FindingRecord.status.in_(OPEN - {"accepted_risk"}),
             FindingRecord.severity != "info")).scalars():
         open_by_check.setdefault(f.check_id, []).append(f)
+    accepted_by_check: dict[str, list[FindingRecord]] = {}
+    for f in db.execute(select(FindingRecord).where(
+            FindingRecord.device_id.in_(device_ids), FindingRecord.status == "accepted_risk",
+            FindingRecord.severity != "info")).scalars():
+        accepted_by_check.setdefault(f.check_id, []).append(f)
 
     rows: list[Essential] = []
     for spec in ESSENTIALS:
@@ -163,6 +169,13 @@ def essentials(db: Session, device_ids: list[int]) -> list[Essential]:
             more = f" (and {len(problems) - 1} more)" if len(problems) > 1 else ""
             rows.append(Essential(state="problem", detail=problems[0].title + more,
                                   link=f"/vulnerabilities/{problems[0].id}", **base))
+        elif accepted := sorted((f for cid in spec["checks"] for f in accepted_by_check.get(cid, [])),
+                                key=lambda f: SEVERITY_RANK.get(f.severity, 0), reverse=True):
+            # The protection is not in place; the owner decided that is acceptable. Saying "working" here
+            # would be false, and saying "needs attention" would ignore their decision.
+            more = f" (and {len(accepted) - 1} more)" if len(accepted) > 1 else ""
+            rows.append(Essential(state="accepted", detail="You chose to accept this: " + accepted[0].title + more,
+                                  link=f"/vulnerabilities/{accepted[0].id}", **base))
         elif not completed:
             run = applicable[0]
             if run.requires_elevation or "administrator" in (run.skip_reason or "").lower():
@@ -202,10 +215,16 @@ def verdict(db: Session, device_ids: list[int], rows: list[Essential]) -> Verdic
     detections = db.execute(select(func.count(BehaviorDetection.id)).where(
         BehaviorDetection.device_id.in_(device_ids), BehaviorDetection.status == "new",
         BehaviorDetection.severity.in_(("high", "critical")))).scalar_one()
+    waiting = db.execute(select(func.count(Alert.id)).where(
+        Alert.device_id.in_(device_ids), Alert.status.in_(("new", "acknowledged", "investigating")),
+        Alert.severity.notin_(("high", "critical")))).scalar_one()
     critical, high, medium = counts.get("critical", 0), counts.get("high", 0), counts.get("medium", 0)
     oldest = min(s.completed_at for s in scans if s.completed_at is not None)
     stale = now() - oldest > STALE_AFTER
     unknown = [r.label.lower() for r in rows if r.state == "unknown"]
+    accepted = db.execute(select(func.count(FindingRecord.id)).where(
+        FindingRecord.device_id.in_(device_ids), FindingRecord.status == "accepted_risk",
+        FindingRecord.severity != "info")).scalar_one()
     urgent = critical + exploited + alerts + detections
 
     if urgent:
@@ -234,12 +253,30 @@ def verdict(db: Session, device_ids: list[int], rows: list[Essential]) -> Verdic
         return Verdict(level="attention", headline="A few things are worth fixing",
                        detail=f"Nothing urgent, but {n} thing{'s' if n != 1 else ''} could be safer"
                               + (f", including {high} rated high" if high else "")
-                              + ". Each has plain instructions. " + _unknown_note(unknown),
+                              + ". Each has plain instructions. " + _alerts_note(waiting) + _accepted_note(accepted)
+                              + _unknown_note(unknown),
                        next_step="See recommended fixes", next_link="/vulnerabilities")
     return Verdict(level="good", headline="No problems found",
                    detail="The last scan found nothing that needs fixing. That means the things Sentinel checked look "
-                          "right; it is not a guarantee that nothing is wrong. " + _unknown_note(unknown),
+                          "right; it is not a guarantee that nothing is wrong. " + _alerts_note(waiting) + _accepted_note(accepted)
+                          + _unknown_note(unknown),
                    next_step="See what was checked", next_link=f"/scans/{scans[0].id}")
+
+
+def _alerts_note(waiting: int) -> str:
+    """Lower-priority alerts do not change the verdict, but a reader who sees a count on the bell and "no
+    problems" in the same glance deserves to be told the two are not in conflict."""
+    if not waiting:
+        return ""
+    return (f"{waiting} lower-priority alert{'s' if waiting != 1 else ''} "
+            f"{'are' if waiting != 1 else 'is'} waiting for review under Threat detection. ")
+
+
+def _accepted_note(accepted: int) -> str:
+    if not accepted:
+        return ""
+    return (f"{accepted} problem{'s' if accepted != 1 else ''} you chose to accept "
+            f"{'are' if accepted != 1 else 'is'} not counted here. ")
 
 
 def _unknown_note(unknown: list[str]) -> str:
