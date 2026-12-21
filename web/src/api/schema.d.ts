@@ -586,6 +586,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dashboard/improvements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Improvements
+         * @description What to fix first and what each fix is worth on the score. Arithmetic on the published formula.
+         */
+        get: operations["improvements_api_dashboard_improvements_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dashboard/baseline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Baseline
+         * @description Scan results set against CISA's Cybersecurity Performance Goals. Not a compliance assessment.
+         */
+        get: operations["baseline_api_dashboard_baseline_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dashboard/briefing": {
         parameters: {
             query?: never;
@@ -1934,6 +1974,25 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** Action */
+        Action: {
+            /** Finding Id */
+            finding_id: number;
+            /** Title */
+            title: string;
+            /** Severity */
+            severity: string;
+            /** Points */
+            points: number;
+            /** Known Exploited */
+            known_exploited: boolean;
+            /** Accepted */
+            accepted: boolean;
+            /** Fix Available */
+            fix_available: boolean;
+            /** Why First */
+            why_first: string;
+        };
         /** ActionCount */
         ActionCount: {
             /** Action */
@@ -2388,6 +2447,25 @@ export interface components {
             csrf_token?: string | null;
             /** Mode */
             mode: string;
+        };
+        /** BaselineReport */
+        BaselineReport: {
+            /** Source Name */
+            source_name: string;
+            /** Source Version */
+            source_version: string;
+            /** Source Url */
+            source_url: string;
+            /** Disclaimer */
+            disclaimer: string;
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /** Checked By Sentinel */
+            checked_by_sentinel: number;
+            /** Goals */
+            goals: components["schemas"]["GoalRow"][];
         };
         /** BehaviorSummary */
         BehaviorSummary: {
@@ -3653,6 +3731,30 @@ export interface components {
             /** Target Date */
             target_date?: string | null;
         };
+        /** GoalRow */
+        GoalRow: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Plain */
+            plain: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "gap" | "accepted" | "no_gap" | "not_checked" | "not_covered" | "person";
+            /** Detail */
+            detail: string;
+            /** Covers */
+            covers: string;
+            /** Ot Only */
+            ot_only: boolean;
+            /** Findings */
+            findings: number[];
+            /** Link */
+            link: string | null;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -3750,6 +3852,29 @@ export interface components {
             latest_checked_at: string | null;
             /** Breach Count */
             breach_count: number | null;
+        };
+        /** ImprovementPlan */
+        ImprovementPlan: {
+            /** Device Id */
+            device_id: number | null;
+            /** Device Name */
+            device_name: string | null;
+            /** Score Now */
+            score_now: number | null;
+            /** Raw Now */
+            raw_now: number;
+            /** Score After Top */
+            score_after_top: number;
+            /** Score After All */
+            score_after_all: number;
+            /** Top */
+            top: number;
+            /** Actions */
+            actions: components["schemas"]["Action"][];
+            /** Other Devices */
+            other_devices: number;
+            /** Note */
+            note: string;
         };
         /** IncidentDetail */
         IncidentDetail: {
@@ -6844,6 +6969,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Overview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    improvements_api_dashboard_improvements_get: {
+        parameters: {
+            query?: {
+                device_id?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImprovementPlan"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    baseline_api_dashboard_baseline_get: {
+        parameters: {
+            query?: {
+                device_id?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BaselineReport"];
                 };
             };
             /** @description Validation Error */

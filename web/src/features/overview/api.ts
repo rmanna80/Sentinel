@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../../api/client";
-import type { Briefing, Overview } from "../../api/types";
+import type { BaselineReport, Briefing, ImprovementPlan, Overview } from "../../api/types";
 
 export const overviewKeys = {
   all: ["overview"] as const,
@@ -13,6 +13,23 @@ export function useOverview(deviceId: number | null, days: number) {
     queryFn: () => api.get<Overview>("/api/dashboard/overview", { device_id: deviceId, days }),
     placeholderData: (prev) => prev,
     refetchInterval: 30_000,
+  });
+}
+
+/** What to fix first and what each fix is worth on the score (arithmetic on the published formula). */
+export function useImprovements(deviceId: number | null) {
+  return useQuery({
+    queryKey: ["dashboard", "improvements", deviceId] as const,
+    queryFn: () => api.get<ImprovementPlan>("/api/dashboard/improvements", { device_id: deviceId ?? undefined }),
+    refetchInterval: 60_000,
+  });
+}
+
+/** Scan results set against CISA's Cybersecurity Performance Goals. Not a compliance assessment. */
+export function useBaseline(deviceId: number | null) {
+  return useQuery({
+    queryKey: ["dashboard", "baseline", deviceId] as const,
+    queryFn: () => api.get<BaselineReport>("/api/dashboard/baseline", { device_id: deviceId ?? undefined }),
   });
 }
 

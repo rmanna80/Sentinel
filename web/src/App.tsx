@@ -33,6 +33,8 @@ const AnalyticsPage = page(() => import("./features/analytics/AnalyticsPage"), "
 const AssistantPage = page(() => import("./features/assistant/AssistantPage"), "AssistantPage");
 const SchedulesPage = page(() => import("./features/schedules/SchedulesPage"), "SchedulesPage");
 const HelpPage = page(() => import("./features/help/HelpPage"), "HelpPage");
+const BaselinePage = page(() => import("./features/baseline/BaselinePage"), "BaselinePage");
+const SummaryPage = page(() => import("./features/summary/SummaryPage"), "SummaryPage");
 const IntegrationsPage = page(() => import("./features/integrations/IntegrationsPage"), "IntegrationsPage");
 const SettingsPage = page(() => import("./features/settings/SettingsPage"), "SettingsPage");
 
@@ -82,6 +84,8 @@ const router = createBrowserRouter([
       { path: "schedules", element: <SchedulesPage /> },
       { path: "integrations", element: <IntegrationsPage /> },
       { path: "help", element: <HelpPage /> },
+      { path: "baseline", element: <BaselinePage /> },
+      { path: "summary", element: <SummaryPage /> },
       { path: "settings", element: <SettingsPage /> },
       { path: "*", element: <NotFound /> },
     ],

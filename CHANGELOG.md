@@ -3,6 +3,27 @@
 What changed, newest first. No version has been released yet: everything below is on the way to 0.2.0. Dates
 are when the work landed in the repository.
 
+## Unreleased (2026-12-20): three ideas taken from the wider field
+
+Researched what Microsoft, Huntress, Tenable, Wazuh and CrowdStrike lead with and adopted what a local tool
+can do honestly. Reasoning and sources: `docs/research/what-other-platforms-do.md`.
+
+### Added
+- **What to fix first (Overview).** Open findings in order, each with the points it costs on the score, and
+  one sentence on what the first three fixes do ("from 77 to 92"). The numbers are the published score
+  formula, not an estimate. Known-exploited weaknesses come first; accepted risks come last and say they
+  still cost points.
+- **Baseline check.** Scan results beside CISA's 38 Cross-Sector Cybersecurity Performance Goals. Six states;
+  "No gap found" needs every related check to have completed and is never worded as compliance. Goals about
+  people and paperwork are shown as questions.
+- **One-page summary.** A printable page for someone who will not open Sentinel: verdict, score, next three
+  actions, the basics, what is new, baseline counts, and what the page is not. Built from stored results by
+  fixed rules; no AI model writes it.
+
+### Not adopted, on purpose
+- CIS Controls text (commercial use needs a licence from CIS: an owner decision).
+- Comparison with other organisations, proprietary risk scores, autonomous AI response.
+
 ## Unreleased (2026-12-17): starting Sentinel, and answers to the questions a first look raises
 
 ### Added

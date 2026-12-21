@@ -6,6 +6,8 @@ import {
   IconBug,
   IconCalendarTime,
   IconChartBar,
+  IconChecklist,
+  IconFileText,
   IconDevices,
   IconHelp,
   IconLayoutDashboard,
@@ -57,6 +59,8 @@ export const NAV: NavGroup[] = [
   {
     label: "Reports and tools",
     items: [
+      { label: "One-page summary", to: "/summary", icon: IconFileText },
+      { label: "Baseline check", to: "/baseline", icon: IconChecklist },
       { label: "Analytics and reports", to: "/analytics", icon: IconChartBar },
       { label: "AI security assistant", to: "/assistant", icon: IconMessageChatbot },
       { label: "Scheduled tasks", to: "/schedules", icon: IconCalendarTime },
