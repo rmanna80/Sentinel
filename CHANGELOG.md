@@ -3,6 +3,16 @@
 What changed, newest first. No version has been released yet: everything below is on the way to 0.2.0. Dates
 are when the work landed in the repository.
 
+## Unreleased (2026-12-25): stop all scans
+
+### Added
+- **Stop all scans** on the Security scans page, shown while anything is waiting or running. One confirmation;
+  waiting scans end at once and running ones are told to stop. Limited to the computer picked in the device
+  filter, otherwise every computer. Finished scans are kept and scheduled scans are not switched off.
+  `POST /api/scans/cancel-all`, recorded in the audit log as `scan.cancel_all`.
+- An elevated scan that has waited over two minutes now says what that means (the protected agent never
+  connected) and lists the usual causes and the fix for each.
+
 ## Unreleased (2026-12-25): always-on protection
 
 The owner decided Sentinel may take one action by itself: cut a computer off the network on near-certain

@@ -1,8 +1,10 @@
-import { Button, Select, Table, Text } from "@mantine/core";
+import { Alert, Button, Group, Modal, Select, Table, Text } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
-import { IconRadar } from "@tabler/icons-react";
+import { notifications } from "@mantine/notifications";
+import { IconPlayerStop, IconRadar } from "@tabler/icons-react";
 import { useEffect, useMemo } from "react";
 import { useSearchParams } from "react-router";
+import { errorMessage } from "../../api/client";
 import type { ScansQuery } from "../../api/types";
 import { DemoBadge, DemoBanner, isFixture } from "../../components/DemoData";
 import { Empty, ErrorState, Loading, PageHeader, Panel } from "../../components/Page";
@@ -13,7 +15,7 @@ import { Time } from "../../components/Time";
 import { formatDuration, formatPercent, humanize } from "../../lib/format";
 import { useDeviceScope } from "../../layout/DeviceScope";
 import { useDevices } from "../devices/api";
-import { useScans } from "./api";
+import { useCancelAllScans, useScans } from "./api";
 import { NewScanDialog } from "./NewScanDialog";
 import classes from "./Scans.module.css";
 
@@ -23,6 +25,10 @@ const TYPE_OPTIONS = ["full", "posture", "inventory", "logs", "network", "malwar
 function durationMs(start: string | null, end: string | null): number | null {
   if (!start || !end) return null;
   return new Date(end).getTime() - new Date(start).getTime();
+}
+
+function names_(devices: { id: number; name: string }[] | undefined, id: number): string {
+  return devices?.find((d) => d.id === id)?.name ?? "this computer";
 }
 
 export function ScansPage() {
@@ -55,6 +61,14 @@ export function ScansPage() {
     offset,
   };
   const scans = useScans(query);
+  // Counted separately from the list above, so a filter or a second page cannot hide a scan that is still going.
+  const stopScope = device ? Number(device) : null;
+  const waiting = useScans({ device_id: stopScope ?? undefined, status: "queued", limit: 1, offset: 0 });
+  const running = useScans({ device_id: stopScope ?? undefined, status: "running", limit: 1, offset: 0 });
+  const activeCount = (waiting.data?.total ?? 0) + (running.data?.total ?? 0);
+  const stopAll = useCancelAllScans();
+  const [stopOpen, stopDialog] = useDisclosure(false);
+  const where = stopScope === null ? "on every computer" : `on ${names_(devices.data, stopScope)}`;
   const names = useMemo(() => new Map((devices.data ?? []).map((d) => [d.id, d.name])), [devices.data]);
   const anyFixture = scans.data?.items.some((s) => isFixture(s.data_mode));
 
@@ -72,9 +86,16 @@ export function ScansPage() {
         title="Security scans"
         description="Every scan requested, with what ran, what was skipped and why."
         actions={
-          <Button leftSection={<IconRadar size={16} />} onClick={dialog.open}>
-            New scan
-          </Button>
+          <>
+            {activeCount > 0 ? (
+              <Button variant="default" leftSection={<IconPlayerStop size={16} />} onClick={stopDialog.open}>
+                Stop all scans
+              </Button>
+            ) : null}
+            <Button leftSection={<IconRadar size={16} />} onClick={dialog.open}>
+              New scan
+            </Button>
+          </>
         }
       />
       {anyFixture ? <DemoBanner>Some scans in this list used fixture (demo) data, not live data from a device.</DemoBanner> : null}
@@ -217,6 +238,45 @@ export function ScansPage() {
           </>
         ) : null}
       </Panel>
+      <Modal opened={stopOpen} onClose={stopDialog.close} title="Stop all scans?" size="sm">
+        <Text size="sm">
+          This stops {activeCount === 1 ? "the 1 scan" : `all ${activeCount} scans`} waiting or running {where}. Waiting scans end at once; a
+          running scan ends within a few seconds, when its agent hears.
+        </Text>
+        <Text size="sm" c="dimmed" mt="xs">
+          Finished scans and their results are kept. Scheduled scans still start at their next time.
+        </Text>
+        {stopAll.isError ? (
+          <Alert color="red" variant="light" mt="sm">
+            {errorMessage(stopAll.error)}
+          </Alert>
+        ) : null}
+        <Group justify="flex-end" mt="md">
+          <Button variant="default" onClick={stopDialog.close}>
+            Keep scanning
+          </Button>
+          <Button
+            color="red"
+            loading={stopAll.isPending}
+            onClick={() =>
+              stopAll.mutate(stopScope, {
+                onSuccess: (r) => {
+                  stopDialog.close();
+                  notifications.show({
+                    message:
+                      r.stopped + r.stopping === 0
+                        ? "Nothing was running."
+                        : `Stopped ${r.stopped} waiting scan${r.stopped === 1 ? "" : "s"}` +
+                          (r.stopping ? `; ${r.stopping} running scan${r.stopping === 1 ? " is" : "s are"} stopping now.` : "."),
+                  });
+                },
+              })
+            }
+          >
+            Stop all scans
+          </Button>
+        </Group>
+      </Modal>
       <NewScanDialog
         opened={dialogOpen}
         onClose={dialog.close}

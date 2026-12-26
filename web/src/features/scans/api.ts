@@ -66,6 +66,18 @@ export function useCancelScan(id: number) {
   });
 }
 
+/** Stop every scan that is waiting or running, on one computer or on all of them. */
+export function useCancelAllScans() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (deviceId: number | null) =>
+      api.post<{ stopped: number; stopping: number; scan_ids: number[] }>("/api/scans/cancel-all", undefined, {
+        query: { device_id: deviceId ?? undefined },
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: scanKeys.all }),
+  });
+}
+
 /** The export is a JSON document; the server records an audit entry for each export. */
 export function fetchScanExport(id: number): Promise<unknown> {
   return api.get<unknown>(`/api/scans/${id}/export`);

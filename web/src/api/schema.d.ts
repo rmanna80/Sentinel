@@ -395,6 +395,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/scans/cancel-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel All Scans
+         * @description Stop every scan that is waiting or running, on one computer or on all of them. Scheduled scans are not
+         *     switched off: the next one still starts at its time.
+         */
+        post: operations["cancel_all_scans_api_scans_cancel_all_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/scans/{scan_id}/diff": {
         parameters: {
             query?: never;
@@ -5823,6 +5844,15 @@ export interface components {
             /** Link */
             link: string;
         };
+        /** StoppedScans */
+        StoppedScans: {
+            /** Stopped */
+            stopped: number;
+            /** Stopping */
+            stopping: number;
+            /** Scan Ids */
+            scan_ids: number[];
+        };
         /** SyncAccepted */
         SyncAccepted: {
             /** Requested */
@@ -6934,6 +6964,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ScanOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_all_scans_api_scans_cancel_all_post: {
+        parameters: {
+            query?: {
+                device_id?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoppedScans"];
                 };
             };
             /** @description Validation Error */
