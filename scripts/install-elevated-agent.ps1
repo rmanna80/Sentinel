@@ -83,7 +83,7 @@ try {
     Remove-Item -Recurse -Force $env:UV_CACHE_DIR
 
     # Prove the installed copy starts before anything is pointed at it.
-    & $python -I -c "import sentinel_agent, sentinel_core, sentinel_detect"
+    & $python -I -c "import sentinel_agent, sentinel_agent.responder, sentinel_core, sentinel_detect"
     if ($LASTEXITCODE -ne 0) { throw 'the protected agent was installed but does not start; nothing was changed' }
 
     # -I: isolated mode. Ignores PYTHONPATH and other PYTHON* variables and the user site-packages folder.
@@ -104,6 +104,26 @@ if ($LASTEXITCODE -ne 0) {
     $launcherNew = Join-Path $dest 'elevated-run.ps1.new'
     Set-Content -Path $launcherNew -Value $launcher -Encoding UTF8
     Move-Item -Path $launcherNew -Destination (Join-Path $dest 'elevated-run.ps1') -Force
+
+    # The responder (the fail-safe's hands) runs from the same protected copy. This only writes its launcher;
+    # nothing starts it unless scripts\install-responder.ps1 has been run, which is a separate decision.
+    $responderLauncher = @'
+$ErrorActionPreference = 'Stop'
+$python = Join-Path $PSScriptRoot '__RELEASE__\agent\Scripts\python.exe'
+& $python -I -m sentinel_agent.responder run
+'@
+    $responderLauncher = $responderLauncher.Replace('__RELEASE__', $release)
+    $responderNew = Join-Path $dest 'responder-run.ps1.new'
+    Set-Content -Path $responderNew -Value $responderLauncher -Encoding UTF8
+    Move-Item -Path $responderNew -Destination (Join-Path $dest 'responder-run.ps1') -Force
+    $responderTask = Get-ScheduledTask -TaskPath '\Sentinel\' -TaskName 'Sentinel Responder' -ErrorAction SilentlyContinue
+    if ($responderTask) {
+        # It is running the previous copy; restart it so it runs this one.
+        Stop-ScheduledTask -TaskPath '\Sentinel\' -TaskName 'Sentinel Responder' -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 2
+        Start-ScheduledTask -TaskPath '\Sentinel\' -TaskName 'Sentinel Responder' -ErrorAction SilentlyContinue
+        Write-Host 'The Sentinel Responder was restarted on the new copy.'
+    }
 } catch {
     # A failed install leaves the previous working copy and its launcher untouched.
     if (Test-Path $target) { Remove-Item -Recurse -Force $target -ErrorAction SilentlyContinue }

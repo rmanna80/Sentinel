@@ -15,6 +15,7 @@ dependencies = [
 
 [project.scripts]
 sentinel-agent = "sentinel_agent.cli:main"
+sentinel-responder = "sentinel_agent.responder:main"
 
 [build-system]
 requires = ["hatchling"]

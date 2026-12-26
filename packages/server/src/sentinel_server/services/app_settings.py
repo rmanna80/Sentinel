@@ -46,6 +46,12 @@ DEFAULTS: dict[str, Any] = {
     # or an open/WEP network that is actually yours. Everything else is left classified "unknown".
     "field_data": {"own_ssids": [], "own_bssids": []},
     # 0 means keep forever. The audit log, scans and findings are never pruned.
+    # Automatic backups. Off until you turn them on and say where they go; see services/backups.py.
+    "backups": {"enabled": False, "every_hours": 6, "keep": 20, "destination": "", "folders": [],
+                "max_file_mb": 200},
+    # The fail-safe. "armed" lets Sentinel cut a computer off the network BY ITSELF on a short list of
+    # near-certain signs. Off by default; arming it is a deliberate act, recorded in the audit log.
+    "failsafe": {"armed": False, "on_known_bad_file": True, "on_critical_behaviour": True},
     "retention": {"log_event_days": 90, "metric_days": 90, "outbound_request_days": 180,
                   "read_notification_days": 180, "dismissed_detection_days": 365},
 }
@@ -170,7 +176,24 @@ class RetentionSettings(_Strict):
     dismissed_detection_days: Annotated[StrictInt, Field(ge=0, le=3650)]
 
 
+class BackupSettings(_Strict):
+    enabled: StrictBool
+    every_hours: Annotated[StrictInt, Field(ge=1, le=168)]
+    keep: Annotated[StrictInt, Field(ge=2, le=365)]
+    destination: Annotated[str, Field(max_length=1024)]
+    folders: Annotated[list[Annotated[str, Field(min_length=1, max_length=1024)]], Field(max_length=20)]
+    max_file_mb: Annotated[StrictInt, Field(ge=1, le=10_000)]
+
+
+class FailsafeSettings(_Strict):
+    armed: StrictBool
+    on_known_bad_file: StrictBool
+    on_critical_behaviour: StrictBool
+
+
 SCHEMAS: dict[str, type[BaseModel]] = {
+    "backups": BackupSettings,
+    "failsafe": FailsafeSettings,
     "notifications": NotificationSettings,
     "integrations": IntegrationSettings,
     "field_data": FieldDataSettings,

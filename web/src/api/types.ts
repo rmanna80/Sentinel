@@ -39,6 +39,7 @@ export type Essential = S["Essential"];
 export type ImprovementPlan = S["ImprovementPlan"];
 export type BaselineReport = S["BaselineReport"];
 export type GoalRow = S["GoalRow"];
+export type TeamMember = S["Member"];
 export type WhatsNew = S["WhatsNew"];
 export type ScorePoint = S["ScorePoint"];
 export type RecentEvent = S["RecentEvent"];
