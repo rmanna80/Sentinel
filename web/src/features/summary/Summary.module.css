@@ -1,0 +1,183 @@
+.sheet {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 28px 32px;
+  border: 1px solid var(--sn-line);
+  border-radius: var(--sn-radius-panel);
+  background: var(--sn-surface);
+  color: var(--sn-text);
+  font-size: var(--mantine-font-size-sm);
+  line-height: 1.5;
+}
+.head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 24px;
+  padding-bottom: 16px;
+  border-bottom: 2px solid var(--sn-text);
+}
+.h1 {
+  margin: 0;
+  font-size: 26px;
+  letter-spacing: -0.01em;
+}
+.meta {
+  margin: 4px 0 0;
+  color: var(--sn-text-2);
+  overflow-wrap: anywhere;
+}
+.score {
+  display: grid;
+  justify-items: end;
+  flex: none;
+  max-width: 180px;
+  text-align: right;
+}
+.scoreValue {
+  font-size: 44px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.scoreLabel {
+  font-size: var(--mantine-font-size-xs);
+  color: var(--sn-text-2);
+}
+.verdict {
+  margin: 18px 0;
+  padding: 12px 16px;
+  border-left: 5px solid var(--sn-line-strong);
+}
+.verdict[data-level="good"] {
+  border-left-color: var(--sn-good);
+}
+.verdict[data-level="attention"] {
+  border-left-color: var(--sn-sev-medium);
+}
+.verdict[data-level="risk"] {
+  border-left-color: var(--sn-sev-critical);
+}
+.verdict p {
+  margin: 4px 0 0;
+}
+.verdictHead {
+  margin: 0;
+  font-size: 18px;
+}
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 28px;
+}
+.h2 {
+  margin: 16px 0 6px;
+  font-size: var(--mantine-font-size-sm);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--sn-text-2);
+}
+.columns section > .h2:first-child {
+  margin-top: 0;
+}
+.quiet {
+  margin: 6px 0 0;
+  color: var(--sn-text-2);
+}
+.todo {
+  margin: 0;
+  padding-left: 20px;
+}
+.todo li {
+  margin-bottom: 8px;
+}
+.todo li strong,
+.todo li span {
+  display: block;
+}
+.todo li span {
+  color: var(--sn-text-2);
+}
+.basics {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.basics li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--sn-line);
+}
+.basics li span:last-child {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.basics li[data-state="ok"] span:last-child {
+  color: var(--sn-good);
+}
+.basics li[data-state="problem"] span:last-child {
+  color: var(--sn-sev-high);
+}
+.basics li[data-state="accepted"] span:last-child {
+  color: var(--sn-sev-medium);
+}
+.basics li[data-state="unknown"] span:last-child {
+  color: var(--sn-text-3);
+}
+.foot {
+  margin-top: 20px;
+  padding-top: 12px;
+  border-top: 1px solid var(--sn-line);
+  font-size: var(--mantine-font-size-xs);
+  color: var(--sn-text-2);
+}
+.foot p {
+  margin: 0 0 4px;
+}
+@media (max-width: 700px) {
+  .sheet {
+    padding: 18px 16px;
+  }
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .head {
+    flex-direction: column;
+  }
+  .score {
+    justify-items: start;
+    text-align: left;
+  }
+}
+
+/* On paper: black on white, no app chrome, one sheet. Words carry the meaning, so nothing relies on colour. */
+@media print {
+  .screenOnly {
+    display: none;
+  }
+  .sheet {
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: #fff;
+    color: #000;
+    font-size: 10.5pt;
+  }
+  .sheet * {
+    color: #000 !important;
+  }
+  .head {
+    border-bottom-color: #000;
+  }
+  .verdict {
+    border-left-color: #000 !important;
+  }
+  .basics li,
+  .foot {
+    border-color: #999;
+  }
+}

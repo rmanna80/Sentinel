@@ -15,9 +15,13 @@ from ..db import get_db
 from ..deps import AuthContext, current_auth, settings_dep
 from ..models import Alert, Device, FindingRecord, LogEventRecord, Scan, Schedule, now
 from ..schemas import DeviceSummary, FindingOut, ScanOut
+from ..services.baseline import BaselineReport
+from ..services.baseline import report as baseline_report
 from ..services.briefing import Briefing
 from ..services.briefing import build as build_briefing
 from ..services.findings import OPEN
+from ..services.improvements import ImprovementPlan
+from ..services.improvements import plan as improvement_plan
 from ..services.scoring import fleet_posture
 from .devices import summarize
 
@@ -164,6 +168,23 @@ def overview(device_id: int | None = None, days: int = Query(30, ge=1, le=365),
 
 def _unused(_: Any) -> None:  # pragma: no cover
     pass
+
+
+@router.get("/improvements", response_model=ImprovementPlan)
+def improvements(device_id: int | None = None, auth: AuthContext = Depends(current_auth),
+                 db: Session = Depends(get_db), settings: Settings = Depends(settings_dep)) -> ImprovementPlan:
+    """What to fix first and what each fix is worth on the score. Arithmetic on the published formula."""
+    devices = db.execute(select(Device.id).where(Device.is_active.is_(True))).scalars().all()
+    return improvement_plan(db, [d for d in devices if device_id is None or d == device_id],
+                            settings.min_score_coverage)
+
+
+@router.get("/baseline", response_model=BaselineReport)
+def baseline(device_id: int | None = None, auth: AuthContext = Depends(current_auth),
+             db: Session = Depends(get_db)) -> BaselineReport:
+    """Scan results set against CISA's Cybersecurity Performance Goals. Not a compliance assessment."""
+    devices = db.execute(select(Device.id).where(Device.is_active.is_(True))).scalars().all()
+    return baseline_report(db, [d for d in devices if device_id is None or d == device_id])
 
 
 @router.get("/briefing", response_model=Briefing)

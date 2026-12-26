@@ -2,7 +2,7 @@ import { Anchor, Button, Group, Text, Tooltip } from "@mantine/core";
 import { IconArrowUpRight, IconRadar } from "@tabler/icons-react";
 import { useState } from "react";
 import { Link } from "react-router";
-import type { DeviceSummary, FindingOut, Overview, RecentEvent } from "../../api/types";
+import type { DeviceSummary, FindingOut, ImprovementPlan, Overview, RecentEvent } from "../../api/types";
 import { DemoBadge, DemoBanner, isFixture } from "../../components/DemoData";
 import { Meter } from "../../components/Meter";
 import { Empty, ErrorState, Loading, PageHeader, Panel } from "../../components/Page";
@@ -12,8 +12,9 @@ import { Time } from "../../components/Time";
 import { formatRelative, humanize } from "../../lib/format";
 import { useDeviceScope } from "../../layout/DeviceScope";
 import { useDevices } from "../devices/api";
-import { useBriefing, useOverview } from "./api";
+import { useBriefing, useImprovements, useOverview } from "./api";
 import { Briefing } from "./Briefing";
+import { ScorePlan } from "./ScorePlan";
 import classes from "./Overview.module.css";
 import { ScoreCard } from "./ScoreCard";
 import { ScoreHistoryChart } from "./ScoreHistoryChart";
@@ -24,6 +25,7 @@ export function OverviewPage() {
   const [days, setDays] = useState(30);
   const overview = useOverview(deviceId, days);
   const briefing = useBriefing(deviceId);
+  const plan = useImprovements(deviceId);
   const devices = useDevices();
   const scopeName =
     deviceId === null ? "All devices" : (devices.data?.find((d) => d.id === deviceId)?.name ?? `Device ${deviceId}`);
@@ -47,12 +49,22 @@ export function OverviewPage() {
           <Briefing data={briefing.data} />
         </div>
       ) : null}
-      {overview.data ? <OverviewBody data={overview.data} days={days} onDaysChange={setDays} /> : null}
+      {overview.data ? <OverviewBody data={overview.data} plan={plan.data} days={days} onDaysChange={setDays} /> : null}
     </>
   );
 }
 
-function OverviewBody({ data, days, onDaysChange }: { data: Overview; days: number; onDaysChange: (d: number) => void }) {
+function OverviewBody({
+  data,
+  plan,
+  days,
+  onDaysChange,
+}: {
+  data: Overview;
+  plan: ImprovementPlan | undefined;
+  days: number;
+  onDaysChange: (d: number) => void;
+}) {
   if (data.devices.length === 0) {
     return (
       <Panel>
@@ -102,18 +114,22 @@ function OverviewBody({ data, days, onDaysChange }: { data: Overview; days: numb
       </div>
 
       <div className={classes.listGrid}>
-        <Panel
-          title="Recommended actions"
-          description="Open critical, high and medium findings, known-exploited first."
-          actions={
-            <Anchor component={Link} to="/vulnerabilities" size="xs" fw={600}>
-              All findings
-            </Anchor>
-          }
-          padded={false}
-        >
-          <Recommended items={data.recommended_actions} devices={data.devices} />
-        </Panel>
+        {plan && plan.actions.length > 0 ? (
+          <ScorePlan plan={plan} />
+        ) : (
+          <Panel
+            title="Recommended actions"
+            description="Open critical, high and medium findings, known-exploited first."
+            actions={
+              <Anchor component={Link} to="/vulnerabilities" size="xs" fw={600}>
+                All findings
+              </Anchor>
+            }
+            padded={false}
+          >
+            <Recommended items={data.recommended_actions} devices={data.devices} />
+          </Panel>
+        )}
         <Panel title="Recent security events" padded={false}>
           <RecentEvents items={data.recent_events} devices={data.devices} />
         </Panel>

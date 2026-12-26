@@ -1,0 +1,120 @@
+.stack {
+  display: grid;
+  gap: 16px;
+}
+.note {
+  padding: 12px 14px;
+  border: 1px solid var(--sn-line);
+  border-left: 4px solid var(--sn-line-strong);
+  border-radius: var(--sn-radius-panel);
+  background: var(--sn-surface);
+  font-size: var(--mantine-font-size-sm);
+  line-height: 1.55;
+  color: var(--sn-text-2);
+}
+.note a {
+  white-space: nowrap;
+}
+.counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 1px;
+  border: 1px solid var(--sn-line);
+  border-radius: var(--sn-radius-panel);
+  background: var(--sn-line);
+  overflow: hidden;
+}
+.count {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 8px;
+  padding: 12px 14px;
+  background: var(--sn-surface);
+  color: var(--sn-text-2);
+}
+.countNumber {
+  font-size: 22px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--sn-text);
+}
+.countWord {
+  grid-column: 1 / -1;
+  font-size: var(--mantine-font-size-xs);
+}
+.count[data-state="gap"] svg,
+.goal[data-state="gap"] .goalState {
+  color: var(--sn-sev-high);
+}
+.count[data-state="accepted"] svg,
+.goal[data-state="accepted"] .goalState {
+  color: var(--sn-sev-medium);
+}
+.count[data-state="no_gap"] svg,
+.goal[data-state="no_gap"] .goalState {
+  color: var(--sn-good);
+}
+.goals {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.goal {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--sn-line);
+}
+.goal:first-child {
+  border-top: 0;
+}
+.goalId {
+  font-family: var(--mantine-font-family-monospace);
+  font-size: var(--mantine-font-size-xs);
+  color: var(--sn-text-3);
+  padding-top: 2px;
+}
+.goalBody {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.goalName {
+  font-weight: 600;
+  color: var(--sn-text);
+}
+.goalOfficial {
+  font-size: var(--mantine-font-size-xs);
+  color: var(--sn-text-3);
+}
+.goalDetail {
+  margin-top: 4px;
+  font-size: var(--mantine-font-size-sm);
+  color: var(--sn-text);
+  overflow-wrap: anywhere;
+}
+.goalCovers {
+  font-size: var(--mantine-font-size-xs);
+  color: var(--sn-text-2);
+  line-height: 1.5;
+}
+.goalState {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 600;
+  color: var(--sn-text-2);
+}
+@media (max-width: 640px) {
+  .goal {
+    grid-template-columns: 34px minmax(0, 1fr);
+  }
+  .goalState {
+    grid-column: 2;
+  }
+}

@@ -156,3 +156,20 @@
   white-space: nowrap;
   color: var(--sn-text);
 }
+
+/* Printing a page (the one-page summary) prints the page, not the application around it. */
+@media print {
+  .header,
+  .navbar {
+    display: none !important;
+  }
+  .main {
+    padding: 0 !important;
+    min-height: 0 !important;
+    background: #fff !important;
+  }
+  :global(html),
+  :global(body) {
+    background: #fff !important;
+  }
+}
