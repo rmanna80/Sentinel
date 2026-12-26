@@ -17,6 +17,8 @@ import { useDisclosure } from "@mantine/hooks";
 import { IconChevronDown, IconDevices, IconLogout, IconMoon, IconSun, IconUserCircle } from "@tabler/icons-react";
 import { Suspense, useEffect } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
+import { useFailsafe } from "../features/protect/api";
+import { IsolationBanner } from "../features/protect/ProtectPage";
 import { useAuth } from "../auth/AuthContext";
 import { Loading } from "../components/Page";
 import { useDevices } from "../features/devices/api";
@@ -195,11 +197,24 @@ export function AppLayout() {
       </AppShell.Navbar>
       <AppShell.Main>
         <main id="main" tabIndex={-1} className={classes.content}>
+          <IsolationNotice />
           <Suspense fallback={<Loading />}>
             <Outlet />
           </Suspense>
         </main>
       </AppShell.Main>
     </AppShell>
+  );
+}
+
+/** On every page: if this computer has been cut off the network, say so, because nothing else will load. */
+function IsolationNotice() {
+  const { pathname } = useLocation();
+  const status = useFailsafe(15_000);
+  if (!status.data || status.data.state === "normal" || pathname === "/protect") return null;
+  return (
+    <div style={{ marginBottom: 16 }}>
+      <IsolationBanner status={status.data} />
+    </div>
   );
 }

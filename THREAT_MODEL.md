@@ -78,9 +78,13 @@ Every arrow is a place where one side must not trust the other:
 
 - **Remote access.** There is no TLS and no network listener. Remote agents need mutual TLS and device
   certificates first; until that exists the loopback bind is the control everything else rests on.
-- **Response actions.** The agent cannot stop a process, quarantine a file, block a connection or change a
-  setting. Adding that capability is a separate, explicitly permissioned subsystem, not an extension of the
-  read-only agent.
+- **Response actions.** The agent still cannot stop a process, quarantine a file, block a connection or change
+  a setting. One action now exists outside it: a separately installed program, `sentinel-responder`, can
+  switch network adapters off and back on when the server on this computer orders it, and by the owner's
+  decision the server may order that by itself on two listed signs once armed. It is a new privileged
+  component, so it widens what a compromise of the server could do: an attacker who controls the server
+  process could disconnect the computer (a nuisance) or, during an isolation, reconnect it. It cannot be made
+  to run anything else. It has not been run on Windows yet. See `docs/design/response.md`.
 - **Prevention.** Sentinel X detects and explains; it does not block. Detection happens after the event.
 - **Tamper-proof telemetry.** An attacker with administrator rights can stop Sysmon, clear logs or kill the
   agent. Log clearing and protection being switched off are themselves detected, when the evidence survives.

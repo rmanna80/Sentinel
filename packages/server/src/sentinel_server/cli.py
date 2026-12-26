@@ -348,6 +348,34 @@ def cmd_backup(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_responder_token(args: argparse.Namespace) -> int:
+    """Issue the secret sentinel-responder presents. The server keeps only its hash; the file written here is
+    the only copy, and the installer puts it where only administrators can read it. Issuing a new one
+    replaces the old, so a credential that may have leaked is cancelled by running this again."""
+    from pathlib import Path
+
+    from .db import init_engine, session_scope
+    from .services import failsafe
+
+    settings = _settings(args)
+    init_engine(settings.db_url)
+    out = Path(args.out).resolve()
+    try:
+        handle = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        print(f"{out} already exists; remove it first or choose another name", file=sys.stderr)
+        return 2
+    except OSError as exc:
+        print(f"Cannot write {out}: {exc.strerror or exc}", file=sys.stderr)
+        return 2
+    with session_scope() as db:
+        token = failsafe.new_responder_token(db)
+    with os.fdopen(handle, "w", encoding="utf-8") as f:
+        f.write(token + "\n")
+    print(f"Responder credential written to {out}. Any earlier credential no longer works.")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     logging.getLogger("alembic").setLevel(logging.WARNING)
@@ -383,10 +411,13 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("--mode", choices=[m.value for m in Mode if m is not Mode.TEST])
     b = sub.add_parser("backup", help="write a consistent copy of the database")
     b.add_argument("--out", required=True)
+    rt = sub.add_parser("responder-token", help="issue the credential for sentinel-responder (used by its installer)")
+    rt.add_argument("--out", required=True, help="file to write the credential to; it must not exist yet")
     args = p.parse_args(argv)
     commands = {"serve": cmd_serve, "migrate": cmd_migrate, "reset-password": cmd_reset_password,
             "rename-user": cmd_rename_user, "list-users": cmd_list_users,
             "eval-assistant": cmd_eval_assistant,
+            "responder-token": cmd_responder_token,
             "export-audit": cmd_export_audit, "verify-audit-export": cmd_verify_audit_export,
             "verify-audit": cmd_verify_audit, "create-enrollment-code": cmd_enrollment_code,
             "reanchor-audit": cmd_reanchor_audit,

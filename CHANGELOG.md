@@ -3,6 +3,29 @@
 What changed, newest first. No version has been released yet: everything below is on the way to 0.2.0. Dates
 are when the work landed in the repository.
 
+## Unreleased (2026-12-25): always-on protection
+
+The owner decided Sentinel may take one action by itself: cut a computer off the network on near-certain
+signs of intrusion. Decision record and limits: `docs/design/response.md`.
+
+### Added
+- **Always-on protection page** with three parts.
+- **The watch team.** Six background workers shown with their job, state and last activity: Watcher (live
+  monitoring), Inspector (scheduled scans), Vulnerability hunter (daily matching), Investigator (detection
+  rules), Backup keeper, Responder. They are fixed-rule programs, not AI. "Schedule regular checks" gives
+  every computer without a schedule an hourly settings check and a daily full scan.
+- **Fail-safe.** A separate program, `sentinel-responder`, that can switch every network adapter off and the
+  same ones back on, and nothing else. Installed by its own administrator step
+  (`scripts\install-responder.ps1`). Off until armed; when armed it isolates by itself only on two listed
+  signs; it never reconnects by itself; a 60-second drill proves both halves.
+  `scripts\release-isolation.ps1` reconnects without Sentinel.
+- **Automatic backups** of Sentinel's database and chosen folders, as dated snapshots with unchanged files
+  linked instead of copied. Restoring copies into a new folder beside the original after a person confirms;
+  nothing is overwritten. The page warns when backups sit on the same drive as the originals.
+
+### Not verified
+- The responder and its three scripts have not been run on Windows. It ships disarmed for that reason.
+
 ## Unreleased (2026-12-20): three ideas taken from the wider field
 
 Researched what Microsoft, Huntress, Tenable, Wazuh and CrowdStrike lead with and adopted what a local tool

@@ -8,6 +8,7 @@ import {
   IconChartBar,
   IconChecklist,
   IconFileText,
+  IconShieldBolt,
   IconDevices,
   IconHelp,
   IconLayoutDashboard,
@@ -59,6 +60,7 @@ export const NAV: NavGroup[] = [
   {
     label: "Reports and tools",
     items: [
+      { label: "Always-on protection", to: "/protect", icon: IconShieldBolt },
       { label: "One-page summary", to: "/summary", icon: IconFileText },
       { label: "Baseline check", to: "/baseline", icon: IconChecklist },
       { label: "Analytics and reports", to: "/analytics", icon: IconChartBar },
