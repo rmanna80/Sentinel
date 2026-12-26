@@ -222,3 +222,16 @@ def test_agent_waits_for_a_server_that_is_still_starting():
     assert client.calls == 4 and waits == [2.0, 4.0, 8.0]
     with pytest.raises(httpx.ConnectError):  # gives up cleanly; cmd_run turns this into a one-line message
         _hello_when_ready(Starting(failures=99), None, [], wait=0, sleep=waits.append)
+
+
+def test_a_server_that_answers_with_an_error_is_not_reported_as_not_answering():
+    import httpx
+    from sentinel_agent.cli import _refusal_message
+
+    url = "http://127.0.0.1:8765"
+    busy = _refusal_message(url, httpx.Response(503, json={"detail": "Sentinel is busy saving other data."}))
+    assert "HTTP 503" in busy and "busy saving other data" in busy and "did not answer" not in busy
+    mismatch = _refusal_message(url, httpx.Response(422, json={"detail": [{"msg": "field required"}]}))
+    assert "HTTP 422" in mismatch and "different versions" in mismatch
+    plain = _refusal_message(url, httpx.Response(403, text="nope"))
+    assert "HTTP 403" in plain and "It said" not in plain

@@ -391,6 +391,24 @@ def _hello_when_ready(client: Any, host: HostInfo, catalog: Any, *, wait: float 
             delay = min(delay * 2, 15.0)
 
 
+def _refusal_message(server_url: str, response: httpx.Response) -> str:
+    """One plain sentence for a server that answered with an error, including its own explanation."""
+    try:
+        detail = response.json().get("detail")
+    except (ValueError, AttributeError):
+        detail = None
+    said = f' It said: "{str(detail)[:300]}".' if detail else ""
+    code = response.status_code
+    if code == 422:
+        hint = ("The server and this agent are different versions. Update both from the same copy of Sentinel, "
+                "restart the server, and for elevated scans run scripts\\install-elevated-agent.ps1 again.")
+    elif code >= 500:
+        hint = "The server hit a problem of its own; its window or log has the details. Try again in a moment."
+    else:
+        hint = "The server is running but would not accept this agent's request."
+    return f"The Sentinel server at {server_url} answered with an error (HTTP {code}).{said} {hint}"
+
+
 def cmd_run(args: argparse.Namespace, registry: CheckRegistry) -> int:
     from .transport import AuthError, ServerClient
 
@@ -437,6 +455,11 @@ def cmd_run(args: argparse.Namespace, registry: CheckRegistry) -> int:
     except AuthError as exc:
         print(str(exc), file=sys.stderr)
         return 2
+    except httpx.HTTPStatusError as exc:
+        # The server is running and refused the request. Saying "did not answer" here sent people off to
+        # restart a server that was fine, so report what it actually said.
+        print(_refusal_message(server_url, exc.response), file=sys.stderr)
+        return 3
     except httpx.HTTPError as exc:
         print(f"The Sentinel server at {server_url} did not answer ({type(exc).__name__}). "
               "Start it, then run the agent again.", file=sys.stderr)
