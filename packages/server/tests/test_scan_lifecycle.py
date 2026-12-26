@@ -127,3 +127,50 @@ def test_elevated_scans_wait_for_an_elevated_agent(make_agent, browser):
     browser.post("/api/scans", json={"device_id": agent.device_id, "scan_type": "posture", "elevated": True})
     assert agent.client.next_job(elevated=False) is None
     assert agent.client.next_job(elevated=True) is not None
+
+
+def _queue(browser, device_id: int, **kw) -> int:
+    r = browser.post("/api/scans", json={"device_id": device_id, "scan_type": "posture", **kw})
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+def test_stop_all_ends_waiting_scans_and_leaves_finished_ones_alone(make_agent, browser):
+    agent = make_agent(CHECKS)
+    done = agent.scan(firewall(public_enabled=True))            # a finished scan must be left alone
+    waiting = [_queue(browser, agent.device_id), _queue(browser, agent.device_id, elevated=True)]
+    out = browser.post("/api/scans/cancel-all")
+    assert out.status_code == 200, out.text
+    body = out.json()
+    assert body == {"stopped": 2, "stopping": 0, "scan_ids": waiting}
+    for scan_id in waiting:
+        assert browser.get(f"/api/scans/{scan_id}").json()["status"] in ("cancelled",)
+    assert browser.get(f"/api/scans/{done['id']}").json()["status"] == done["status"]
+    assert agent.client.next_job() is None and agent.client.next_job(elevated=True) is None
+    assert browser.post("/api/scans/cancel-all").json() == {"stopped": 0, "stopping": 0, "scan_ids": []}
+
+
+def test_stop_all_can_be_limited_to_one_computer_and_needs_a_signed_in_person(make_agent, browser, app):
+    from fastapi.testclient import TestClient
+
+    agent = make_agent(CHECKS)
+    scan_id = _queue(browser, agent.device_id)
+    assert browser.post("/api/scans/cancel-all", params={"device_id": agent.device_id + 99}).json()["stopped"] == 0
+    assert browser.get(f"/api/scans/{scan_id}").json()["status"] == "queued"
+    with TestClient(app) as stranger:
+        assert stranger.post("/api/scans/cancel-all").status_code in (401, 403)
+    assert browser.get(f"/api/scans/{scan_id}").json()["status"] == "queued"
+    assert browser.post("/api/scans/cancel-all", params={"device_id": agent.device_id}).json()["stopped"] == 1
+
+
+def test_stop_all_tells_a_running_scan_to_stop_and_records_who_asked(make_agent, browser):
+    agent = make_agent(CHECKS)
+    running = _queue(browser, agent.device_id)
+    assert agent.client.next_job() is not None                  # the agent has taken it: now running
+    waiting = _queue(browser, agent.device_id)
+    body = browser.post("/api/scans/cancel-all").json()
+    assert body == {"stopped": 1, "stopping": 1, "scan_ids": [waiting, running]}
+    scan = browser.get(f"/api/scans/{running}").json()
+    assert scan["status"] == "running" and scan["cancel_requested"] is True
+    entries = browser.get("/api/audit", params={"action": "scan.cancel_all"}).json()["items"]
+    assert len(entries) == 1

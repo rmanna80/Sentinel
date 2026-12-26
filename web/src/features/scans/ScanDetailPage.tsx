@@ -116,6 +116,29 @@ function ScanDetailBody({ scan }: { scan: ScanDetail }) {
               then exits.
             </Text>
             <CommandBox command="scripts\elevated-scan.ps1" label="PowerShell" />
+            {Date.now() - new Date(scan.requested_at).getTime() > 2 * 60_000 ? (
+              <div style={{ marginTop: 12 }}>
+                <Text size="sm" fw={600}>
+                  Still waiting. The protected agent has not asked Sentinel for this scan, so the window that opened stopped before it
+                  connected. That window says why. The usual reasons:
+                </Text>
+                <ul style={{ margin: "6px 0 0", paddingLeft: 20, fontSize: "var(--mantine-font-size-sm)" }}>
+                  <li>
+                    The protected copy of the agent is missing or older than this version of Sentinel. In an administrator PowerShell window run{" "}
+                    <code>scripts\install-elevated-agent.ps1</code>, then the command above again.
+                  </li>
+                  <li>
+                    Windows asked for a different person&apos;s administrator password. The scan then runs as that person, who has not connected this
+                    computer to Sentinel. Sign in to Windows with an account that is an administrator and run it from there.
+                  </li>
+                  <li>The window closed by itself after about 30 seconds: it found nothing to do. Check this scan is for the computer you ran it on.</li>
+                </ul>
+                <Text size="sm" mt={6}>
+                  If it is none of these, copy what the window printed. You can also press Cancel scan and run an ordinary full scan, which covers
+                  everything except disk encryption, secure start-up and the security log.
+                </Text>
+              </div>
+            ) : null}
           </Alert>
         ) : null}
         {scan.error ? (

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -112,11 +113,9 @@ def get_scan(scan_id: int, auth: AuthContext = Depends(current_auth), db: Sessio
     return data
 
 
-@router.post("/scans/{scan_id}/cancel", response_model=ScanOut)
-def cancel_scan(scan_id: int, auth: AuthContext = Depends(current_auth), db: Session = Depends(get_db)) -> Scan:
-    scan = db.get(Scan, scan_id)
-    if scan is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such scan")
+def _cancel(scan: Scan) -> bool:
+    """Stop one scan. False when it had already finished. A waiting scan ends at once; a running one is told
+    to stop and ends when its agent hears, or here and now if that agent has gone quiet."""
     if scan.status == "queued":
         scan.status = "cancelled"
         scan.completed_at = now()
@@ -128,10 +127,46 @@ def cancel_scan(scan_id: int, auth: AuthContext = Depends(current_auth), db: Ses
             scan.completed_at = now()
             scan.error = "Cancelled while the agent was not responding"
     else:
+        return False
+    return True
+
+
+@router.post("/scans/{scan_id}/cancel", response_model=ScanOut)
+def cancel_scan(scan_id: int, auth: AuthContext = Depends(current_auth), db: Session = Depends(get_db)) -> Scan:
+    scan = db.get(Scan, scan_id)
+    if scan is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such scan")
+    if not _cancel(scan):
         raise HTTPException(status.HTTP_409_CONFLICT, f"Scan is already {scan.status}")
     audit.record(db, auth.actor, "scan.cancel_requested", "scan", scan.id)
     db.commit()
     return scan
+
+
+class StoppedScans(BaseModel):
+    stopped: int      # waiting scans, ended at once
+    stopping: int     # running scans told to stop; each ends when its agent hears
+    scan_ids: list[int]
+
+
+@router.post("/scans/cancel-all", response_model=StoppedScans)
+def cancel_all_scans(device_id: int | None = None, auth: AuthContext = Depends(current_auth),
+                     db: Session = Depends(get_db)) -> StoppedScans:
+    """Stop every scan that is waiting or running, on one computer or on all of them. Scheduled scans are not
+    switched off: the next one still starts at its time."""
+    stmt = select(Scan).where(Scan.status.in_(("queued", "running")))
+    if device_id is not None:
+        stmt = stmt.where(Scan.device_id == device_id)
+    ended: list[int] = []
+    asked: list[int] = []
+    for scan in db.execute(stmt.order_by(Scan.id)).scalars():
+        if _cancel(scan):
+            (ended if scan.status == "cancelled" else asked).append(scan.id)
+    if ended or asked:
+        audit.record(db, auth.actor, "scan.cancel_all", "scan", None,
+                     {"device_id": device_id, "stopped": ended, "stopping": asked})
+    db.commit()
+    return StoppedScans(stopped=len(ended), stopping=len(asked), scan_ids=ended + asked)
 
 
 def _fingerprints_in_scan(db: Session, scan_id: int) -> dict[int, FindingRecord]:
