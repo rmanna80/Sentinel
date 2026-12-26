@@ -723,3 +723,9 @@ def test_daily_rematch_stays_off_when_the_source_is_off(make_agent, browser, int
     setup_osv(intel)
     tick(timedelta(hours=25), monkeypatch)
     assert intel.count("api.osv.dev") == osv_calls and vuln_findings(browser, agent.device_id) == []  # nothing asked
+
+
+def test_summary_names_the_programs_it_can_check_so_partial_coverage_is_explained(browser):
+    covered = browser.get("/api/vulnerabilities/summary").json()["covered_programs"]
+    assert "Google Chrome" in covered and len(covered) >= 20
+    assert covered == sorted(covered, key=str.lower)

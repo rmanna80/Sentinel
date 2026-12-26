@@ -61,7 +61,16 @@ This installs Python 3.12 (managed by uv, separate from the Microsoft Store Pyth
    ```
 5. In the dashboard, **Security Scans → New scan → Full**.
 
+### Every day after that: one command
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\start.ps1
+```
+
+It stops any copy of Sentinel that is already running (including an older one that is still holding the port), installs what the current version needs, rebuilds the dashboard if it is out of date, starts the server and the agent in two minimised windows, and opens the dashboard. Add `-Update` to fetch the latest version first, or `-Telemetry` for live Sentinel X monitoring. `scripts\stop.ps1` stops everything.
+
 To start both at sign-in (as you, not as administrator): `scripts\register-startup.ps1`.
+If you use that, sign-in starts whatever version was on disk at the time; after updating, run `scripts\start.ps1` once so the running copy is the new one.
 
 ### Admin-only checks
 
